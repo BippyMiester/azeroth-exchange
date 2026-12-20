@@ -2,6 +2,8 @@
 
 Thanks for your interest in the project. Contributions of every size are welcome, from a typo fix to a new feature.
 
+Using AI coding tools? Point the agent at [AGENTS.md](AGENTS.md): it defines the project, the commands, the conventions, and the verification steps.
+
 ## Project status
 
 Phase 1 (v1 core) is implemented. Developer setup: clone, `npm install`, then `npm start` (see the README quickstart); operations details live in [docs/running.md](docs/running.md). The database, settings, and logs stay in the local data directory and are never committed.

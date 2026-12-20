@@ -2,6 +2,8 @@
 
 A locally hosted, open-source World of Warcraft auction house charting web app.
 
+AI-friendly development: point your coding agent at AGENTS.md.
+
 ## What it is
 
 You run it on your own machine and browse the auction house like a market analyst:
