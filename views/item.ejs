@@ -18,6 +18,9 @@
   <p class="item-meta">
     <% if (item.requiredLevel !== null) { %><span>Requires level <%= item.requiredLevel %></span><% } else { %><span>No level requirement on record</span><% } %>
     <span aria-hidden="true">|</span> <span>Item id <%= item.id %></span>
+    <button type="button" class="star-toggle star-hero" data-star-id="<%= item.id %>" aria-pressed="false" aria-label="Star <%= item.displayName %>">
+      <span class="star-glyph" aria-hidden="true">★</span><span class="star-hero-text">Star</span>
+    </button>
   </p>
 </div>
 
@@ -70,14 +73,15 @@
     <% } else { %>
       <p class="page-sub">No snapshots for this item yet.</p>
     <% } %>
-    <p class="panel-note">Values come from the most recent snapshot across the region's sources (mapped by the three-coordinate law: faction is the market). Per-source chart views land in a later phase.</p>
+    <p class="panel-note">Values come from the item's most recent snapshot in the configured region (the hero block keeps that default read). The chart terminal follows the site view selector.</p>
   </div>
 
   <div class="items-grid">
     <section class="panel panel-wide" aria-label="Price terminal">
       <h2 class="panel-title">Price terminal</h2>
+      <p class="panel-note term-caption" id="term-caption"<%= marketScope && marketScope.caption ? '' : ' hidden' %>><%= (marketScope && marketScope.caption) ? marketScope.caption : '' %></p>
       <div class="term-toolbar">
-        <div class="control-group" role="group" aria-label="Interval">
+        <div class="control-group" role="group" aria-label="Interval" id="term-intervals">
           <button type="button" class="chip tf is-active" data-interval="24h" aria-pressed="true">24H</button>
           <button type="button" class="chip tf" data-interval="7d" aria-pressed="false">7D</button>
           <button type="button" class="chip tf" data-interval="30d" aria-pressed="false">30D</button>
@@ -93,11 +97,11 @@
         </div>
       </div>
       <div id="term-readout" class="term-readout" role="status" aria-live="polite">Loading</div>
-      <div id="chart" class="chart-box" data-item-id="<%= item.id %>" data-show-max="<%= chartShowMaxDefault ? 'true' : 'false' %>"></div>
+      <div id="chart" class="chart-box" data-item-id="<%= item.id %>" data-show-max="<%= chartShowMaxDefault ? 'true' : 'false' %>" data-display-tz="<%= chartTz %>" data-active-source="<%= activeSourceJson %>"></div>
       <div id="chart-status" class="chart-status" role="status" aria-live="polite">Loading chart data</div>
       <div id="chart-empty" class="empty-panel chart-empty-panel" hidden>
-        <h3>No price points in this timeframe</h3>
-        <p>This item has snapshots, but none fall inside the selected timeframe. Try a longer one.</p>
+        <h3 id="chart-empty-title">No price points in this timeframe</h3>
+        <p id="chart-empty-text">This item has snapshots, but none fall inside the selected timeframe. Try a longer one.</p>
       </div>
       <div id="depth-note" class="panel-note" hidden>Listing depth (snapshotted): buckets exist only for snapshots captured after depth capture landed; the raw dump is never re-fetched for a view.</div>
       <p class="panel-note">Newest snapshot: <span id="chart-asof"><%= latest ? latest.asOfText : '' %></span></p>
@@ -108,6 +112,7 @@
   <script src="/js/item-chart.js" defer></script>
 <% } %>
 
+<script src="/js/watchlist.js" defer></script>
 <p class="back-row"><a class="btn" href="/">
   <% if (context.classId !== null && context.className) { %>Back to <%= context.className %><% } else { %>Back to markets<% } %>
 </a></p>

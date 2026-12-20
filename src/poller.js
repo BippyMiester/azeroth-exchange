@@ -3,19 +3,36 @@
 // In-process poller (no system cron, no external scheduler).
 //
 // Behavior:
-// - With credentials configured and pollEnabled true: polls every unique discovered house id
-//   once per interval (default hourly), staggered a few minutes apart, one house pull at a
-//   time (strictly serialized; never two house pulls in flight). 15 to 20 requests per cycle
-//   plus bounded metadata pacing sits far inside the documented 36,000 requests per hour limit.
-// - Without credentials: the poller stays PAUSED and logs the unconfigured state (once per
-//   state change). Harmless by design; no Blizzard calls happen unconfigured.
-// - A settings page toggle (pollEnabled in settings.json) pauses or resumes; the next 30
-//   second tick observes it, and an in-flight cycle also breaks early when paused.
+// - The poll plan is the settings download matrix (src/markets.js law): exactly the
+//   enabled markets (region|ruleset|faction) are polled, one pull per interval, staggered
+//   a few minutes apart, strictly serialized (never two house pulls in flight).
+// - Settings saves drive the plan LIVE: a new cycle is scheduled immediately after a plan
+//   change, the per-pull loop re-reads the settings every pull (removed markets are
+//   skipped mid-cycle, newly enabled markets join the running cycle), no restart ever.
+// - Newly enabled markets in a region whose mapping is unknown run that region's own
+//   auction index discovery first; the (ruleset, faction) to house-id mapping derived
+//   from the region's index is persisted additively into settings.marketHouseMap.
+//   Markets whose mapping cannot be derived are simply not polled (no guessed ids).
+// - Without credentials: the poller stays PAUSED and logs the unconfigured state (once
+//   per state change). Harmless by design; no Blizzard calls happen unconfigured.
+// - A settings toggle (pollEnabled) pauses or resumes; the next 30 second tick observes
+//   it, and an in-flight cycle also breaks early when paused.
 // - Every pull writes a pull_log row (status, bytes, entries, route form, notes).
-// - Unknown item ids from each pull are enqueued for background metadata catch-up.
+// - After each pull cycle, and on each settings save, the retention sweep runs when the
+//   retention setting is a number (src/housekeeping.js owns the deletion counts).
+// - Unknown item ids from each pull are enqueued for background metadata catch-up (the
+//   configured region only: the catch-up queue is single region until a later pass makes
+//   it region aware, so other regions' pulls defer naming rather than mis-namespace it).
 
 const { computeHousePrices, computeListingDistributions } = require('./price');
 const { sourceLabelForHouse } = require('./sources');
+const {
+  parseMarketKey,
+  marketLabel,
+  usHouseForMarket,
+  deriveRegionHouseMap,
+  houseMapFragmentFromDecode
+} = require('./markets');
 
 const TICK_MS = 30000;                  // idle observation cadence
 const BACKGROUND_DRAIN_MS = 6000;       // continuous metadata catch-up cadence
@@ -24,6 +41,8 @@ const STALE_LOOKUP_SWEEP_LIMIT = 100;   // retried negatively cached lookups per
 const SWEEP_INTERVAL_SECONDS = 3600;    // daily-cache retries sweep hourly, 100 per sweep
 const CLASS_SYNC_INTERVAL_SECONDS = 24 * 3600;
 const ID_EXISTENCE_CHUNK = 400;         // chunk size for item existence checks per pull
+const CYCLE_ITERATION_CAP = 64;         // safety cap: max pulls per cycle (plan is <= 32)
+const REGION_DISCOVERY_BACKOFF_MS = 10 * 60000;   // retry a failed region mapping after
 
 // THE PSEUDO ENTITY RULE (documented once, from the 2026-12-20 live dump inspection):
 // Caged pet auction entries are pseudo entities: the item id is a cage template and every
@@ -58,7 +77,7 @@ function classifyEntries(entries) {
   return { regular, pseudoRows };
 }
 
-function createPoller({ db, client, settingsStore, log }) {
+function createPoller({ db, client, settingsStore, housekeeping, log }) {
   let timer = null;
   let queueTimer = null;
   let busy = false;
@@ -96,17 +115,130 @@ function createPoller({ db, client, settingsStore, log }) {
     lastActionText: ''
   };
 
-  // Per-source schedule memory: the cycle pulls houses in ascending id order with a fixed
-  // stagger, so next scheduled pull per source derives from the last cycle's start time.
-  let lastCycle = { startSec: 0, staggerMs: 0, houseIds: [] };
+  // The market plan (phase 2): per-pull plan memory. lastPlan.order holds the keys in
+  // actual pull order this cycle (joiners appended), so scheduleForMarketKey mirrors
+  // reality; lastEnabledKeys is the change-detection snapshot for notifyPlanChanged.
+  let lastPlan = { startSec: 0, staggerMs: 0, order: [] };
+  let lastEnabledKeys = null;
+  const regionDiscoveryBackoff = new Map();   // region -> not-before epoch ms
 
-  function scheduleForHouse(houseId) {
-    const { startSec, staggerMs, houseIds } = lastCycle;
-    if (!staggerMs || houseIds.length === 0) return null;
-    const index = houseIds.indexOf(Number(houseId));
+  function enabledMarketsNow() {
+    const s = settingsStore.get();
+    return Array.isArray(s.markets) ? s.markets.slice() : [];
+  }
+
+  // Resolve one market key to its poll entry: the persisted mapping first, the grounded
+  // US decode second (belt and braces for a partially seeded or hand-edited map).
+  function resolveMarketEntry(key) {
+    const parsed = parseMarketKey(key);
+    if (!parsed) return null;
+    const s = settingsStore.get();
+    const mapped = s.marketHouseMap && s.marketHouseMap[key];
+    const fromMap = Number.isInteger(mapped) && mapped > 0 ? mapped : null;
+    const fromDecode = fromMap !== null ? null : usHouseForMarket(parsed.region, parsed.rulesetId, parsed.faction);
+    const houseId = fromMap !== null ? fromMap : fromDecode;
+    return {
+      key,
+      parsed,
+      label: marketLabel(key),
+      region: parsed.region,
+      houseId: Number.isInteger(houseId) && houseId > 0 ? houseId : null
+    };
+  }
+
+  function planEntrySort(a, b) {
+    if (a.region !== b.region) return a.region < b.region ? -1 : 1;
+    if (a.parsed.rulesetId !== b.parsed.rulesetId) return a.parsed.rulesetId - b.parsed.rulesetId;
+    return a.parsed.faction < b.parsed.faction ? -1 : 1;
+  }
+
+  function buildPullList(settingsSnapshot) {
+    const keys = Array.isArray(settingsSnapshot.markets) ? settingsSnapshot.markets : [];
+    const entries = keys.map(resolveMarketEntry).filter(Boolean);
+    entries.sort(planEntrySort);
+    return entries;
+  }
+
+  // Discovery-on-demand: for every planned market whose house id is not yet known, run
+  // that region's own auction index discovery ONCE, derive the (ruleset, faction) to id
+  // mapping from the id set, persist the learned ids additively into marketHouseMap, and
+  // fill the plan entries. A region whose shape refuses the documented layout is backed
+  // off for ten minutes and its markets are simply not polled this cycle.
+  async function ensurePlanResolved(entries) {
+    const pendingByRegion = new Map();
+    for (const entry of entries) {
+      if (entry.houseId !== null) continue;
+      if (!pendingByRegion.has(entry.region)) pendingByRegion.set(entry.region, entry);
+    }
+    for (const [reg, probe] of pendingByRegion) {
+      const backoffUntil = regionDiscoveryBackoff.get(reg) || 0;
+      if (Date.now() < backoffUntil) {
+        if (log) log('info', `poller: region ${reg} mapping in backoff, its markets stay unplanned this cycle`);
+        pushEvent('plan', `region ${reg}: mapping deferred (backoff), markets unplanned`);
+        continue;
+      }
+      try {
+        const index = await client.fetchRulesetIndex(reg, probe.parsed.rulesetId);
+        if (!index.ok || !Array.isArray(index.ids) || index.ids.length === 0) {
+          regionDiscoveryBackoff.set(reg, Date.now() + REGION_DISCOVERY_BACKOFF_MS);
+          pushEvent('discovery', `region ${reg}: house index unavailable, mapping deferred`);
+          continue;
+        }
+        const derived = deriveRegionHouseMap(reg, index.ids);
+        if (!derived.ok) {
+          regionDiscoveryBackoff.set(reg, Date.now() + REGION_DISCOVERY_BACKOFF_MS);
+          pushEvent('discovery-error', `region ${reg}: mapping refused (${derived.reason})`);
+          log('warn', `poller: region ${reg} mapping refused: ${derived.reason}`);
+          continue;
+        }
+        const fragment = houseMapFragmentFromDecode(reg, derived.entries);
+        settingsStore.save({ marketHouseMap: fragment });
+        let filled = 0;
+        for (const [key, houseId] of Object.entries(fragment)) {
+          const target = entries.find((e) => e.key === key);
+          if (target && target.houseId === null) {
+            target.houseId = houseId;
+            filled += 1;
+          }
+        }
+        pushEvent('discovery', `region ${reg}: ${Object.keys(fragment).length} market mapping(s) learned and persisted (${filled} planned)`);
+      } catch (err) {
+        if (err && err.unconfigured) throw err;
+        regionDiscoveryBackoff.set(reg, Date.now() + REGION_DISCOVERY_BACKOFF_MS);
+        pushEvent('discovery-error', `region ${reg} discovery failed: ${err.name || 'error'}`);
+      }
+    }
+    return entries;
+  }
+
+  // The live plan-update hook: called after each settings save. Compares the enabled
+  // market set and, when it changed, immediately reschedules the cycle so joiners and
+  // removals take effect without a restart (the next 30 second tick starts the cycle).
+  function notifyPlanChanged() {
+    const keys = enabledMarketsNow();
+    const before = lastEnabledKeys;
+    lastEnabledKeys = keys;
+    if (before === null) return false;
+    const beforeSet = new Set(before);
+    const afterSet = new Set(keys);
+    const added = keys.filter((k) => !beforeSet.has(k));
+    const removed = before.filter((k) => !afterSet.has(k));
+    if (added.length === 0 && removed.length === 0) {
+      if (log) log('info', 'poller: settings saved, plan unchanged');
+      return false;
+    }
+    pushEvent('plan', `matrix plan changed: ${keys.length} enabled, added ${added.length > 0 ? added.join(', ') : 'none'}, removed ${removed.length > 0 ? removed.join(', ') : 'none'}`);
+    log('info', `poller: plan changed (+${added.length} -${removed.length}); the next cycle starts immediately to apply it`);
+    nextRunAt = 0;
+    return true;
+  }
+
+  function scheduleForMarketKey(key) {
+    const { startSec, staggerMs, order } = lastPlan;
+    if (!staggerMs || order.length === 0) return null;
+    const index = order.indexOf(key);
     if (index === -1) return null;
-    const cycleStart = startSec || Math.floor(nextRunAt / 1000);
-    let slot = cycleStart + Math.floor((index * staggerMs) / 1000);
+    let slot = (startSec || Math.floor(nextRunAt / 1000)) + Math.floor((index * staggerMs) / 1000);
     const now = Math.floor(Date.now() / 1000);
     const intervalSec = settingsStore.get().pollIntervalMinutes * 60;
     while (slot <= now) slot += intervalSec;
@@ -142,7 +274,8 @@ function createPoller({ db, client, settingsStore, log }) {
         pushEvent('queue', 'house pull queue paused by the settings toggle');
         return;
       }
-      logStateOnce('scheduled', `poller: enabled, region ${s.region}, interval ${s.pollIntervalMinutes} min`);
+      const onPlan = enabledMarketsNow().length;
+      logStateOnce('scheduled', `poller: enabled, interval ${s.pollIntervalMinutes} min, ${onPlan} market(s) on the download plan`);
       if (houseStats.state === 'paused') pushEvent('queue', 'house pull queue resumed by the settings toggle');
       const now = Date.now();
       if (now < nextRunAt) {
@@ -172,55 +305,78 @@ function createPoller({ db, client, settingsStore, log }) {
       }
     }
 
-    // Discovery: one house index call per configured ruleset, deduped to unique house ids.
-    const houseIds = await client.discoverHouses();
-    log('info', `poller: discovery found ${houseIds.length} unique houses in region ${s.region}`);
-    pushEvent('discovery', `house index discovery: ${houseIds.length} unique sources (region ${s.region})`);
-    if (houseIds.length === 0) {
-      log('warn', 'poller: no houses discovered this cycle; skipping pulls');
-      return;
-    }
-    // Stagger: spread the pulls across the interval, a few minutes apart, never less than
-    // a minute between houses. The metadata catch-up queue is drained continuously by its
-    // own background loop, so pulls and naming overlap freely.
-    const intervalMs = s.pollIntervalMinutes * 60000;
-    const staggerMs = Math.max(60000, Math.floor(intervalMs / (houseIds.length + 1)));
-    lastCycle = { startSec: Math.floor(Date.now() / 1000), staggerMs, houseIds: houseIds.slice() };
+    // The plan-driven pull loop. The settings are re-read BEFORE EVERY pull, so a save
+    // that enables markets joins the running cycle (discovery runs inline on first plan
+    // sight) and a save that removes markets cancels their scheduled pulls immediately;
+    // in-flight work of other sources is never interrupted mid-pull.
+    const done = new Set();
+    lastPlan = { startSec: Math.floor(cycleStart / 1000), staggerMs: 0, order: [] };
+    let pulledCount = 0;
+    let iterations = 0;
+
     houseStats.state = 'running';
-    houseStats.depth = houseIds.length;
     houseStats.inFlight = 1;
-    pushEvent('queue', `new cycle: ${houseIds.length} sources scheduled this cycle`);
 
-    for (let i = 0; i < houseIds.length; i += 1) {
-      // An in-flight cycle breaks early when the owner pauses or removes credentials.
-      const current = settingsStore.get();
-      if (!current.pollEnabled) {
-        log('info', 'poller: paused mid-cycle by the settings toggle; stopping pulls gracefully');
-        break;
+    try {
+      while (iterations < CYCLE_ITERATION_CAP) {
+        iterations += 1;
+        const sNow = settingsStore.get();
+        if (!sNow.pollEnabled) {
+          log('info', 'poller: paused mid-cycle by the settings toggle; stopping pulls gracefully');
+          break;
+        }
+        if (!client.isConfigured()) {
+          log('info', 'poller: credentials disappeared mid-cycle; stopping pulls gracefully');
+          break;
+        }
+
+        let list = await ensurePlanResolved(buildPullList(sNow));
+        const next = list.find((e) => e.houseId !== null && !done.has(e.key));
+        if (!next) break;
+
+        done.add(next.key);
+        if (!lastPlan.order.includes(next.key)) lastPlan.order.push(next.key);
+        const intervalMs = Math.max(1, sNow.pollIntervalMinutes) * 60000;
+        lastPlan.staggerMs = Math.max(60000, Math.floor(intervalMs / (Math.max(list.filter((e) => e.houseId !== null).length, 1) + 1)));
+
+        houseStats.depth = Math.max(0, list.filter((e) => e.houseId !== null && !done.has(e.key)).length);
+        houseStats.lastActionAtSec = Math.floor(Date.now() / 1000);
+        houseStats.lastActionText = `pulling ${next.label}`;
+
+        await pullHouseOnce(next, sNow);
+        pulledCount += 1;
+
+        // A save that happened mid-pull joins on the next loop pass (the list rebuilds
+        // each iteration); the stagger pauses between pulls only while work remains.
+        const remaining = list.some((e) => e.houseId !== null && !done.has(e.key));
+        if (remaining) await sleep(lastPlan.staggerMs);
       }
-      if (!client.isConfigured()) {
-        log('info', 'poller: credentials disappeared mid-cycle; stopping pulls gracefully');
-        break;
-      }
-
-      houseStats.lastActionAtSec = Math.floor(Date.now() / 1000);
-      houseStats.lastActionText = `pulling ${sourceLabelForHouse(houseIds[i])} (region ${s.region})`;
-      await pullHouseOnce(houseIds[i], s.region);
-      houseStats.depth = Math.max(0, houseIds.length - (i + 1));
-
-      if (i < houseIds.length - 1) await sleep(staggerMs);
+    } finally {
+      houseStats.inFlight = 0;
+      houseStats.state = settingsStore.get().pollEnabled && client.isConfigured() ? 'idle' : 'paused';
+      houseStats.lastActionText = `cycle done (${pulledCount} source(s) pulled this cycle)`;
+      log('info', `poller: cycle done in ${Math.round((Date.now() - cycleStart) / 1000)}s (${pulledCount} market(s) pulled, next in ${s.pollIntervalMinutes} min)`);
     }
 
-    houseStats.inFlight = 0;
-    houseStats.state = 'idle';
-    houseStats.lastActionText = `cycle done (${houseIds.length} sources)`;
-    log('info', `poller: cycle done in ${Math.round((Date.now() - cycleStart) / 1000)}s (${houseIds.length} houses, next in ${s.pollIntervalMinutes} min)`);
+    // Retention housekeeping (deliverable 3): after each pull cycle, when retention is a
+    // number, the sweep applies the configured window (a no-op when nothing qualifies).
+    if (housekeeping) {
+      try {
+        housekeeping.runRetentionSweep();
+      } catch (err) {
+        log('warn', `poller: retention sweep failed (${err.name || 'error'}: ${err.message || ''})`);
+      }
+    }
   }
 
-  // One house pull: fetch the dump, compute prices, store one snapshot row per item, log it.
-  async function pullHouseOnce(houseId, reg) {
+  // One market pull: fetch the dump from its region, compute prices, store one snapshot
+  // row per item, log it. The label speaks the three coordinates; house ids stay inside.
+  async function pullHouseOnce(entry, sNow) {
+    const houseId = entry.houseId;
+    const reg = entry.region;
+    const label = entry.label || sourceLabelForHouse(houseId);
     const startedAt = Math.floor(Date.now() / 1000);
-    const pulled = await client.pullHouse(houseId);
+    const pulled = await client.pullHouse(houseId, reg);
     const finishedAt = Math.floor(Date.now() / 1000);
     const forms = settingsStore.get().routeForms || {};
     const routeForm = forms[reg] ? forms[reg] : 'index';
@@ -234,17 +390,17 @@ function createPoller({ db, client, settingsStore, log }) {
         INSERT INTO pull_log (house_id, region, pull_kind, started_at, finished_at, http_status, bytes, entries, route_form, notes)
         VALUES (?, ?, 'house', ?, ?, ?, ?, 0, ?, ?)
       `).run(houseId, reg, startedAt, finishedAt, pulled.status || null, pulled.bytes || 0, routeForm, notes);
-      log(pulled.status === 304 ? 'info' : 'warn', `poller: house ${houseId} pull ended with status ${pulled.status}`);
+      log(pulled.status === 304 ? 'info' : 'warn', `poller: ${label} pull ended with status ${pulled.status}`);
       if (pulled.status === 304) {
         houseStats.completed += 1;
         houseStats.lastActionAtSec = finishedAt;
-        houseStats.lastActionText = `${sourceLabelForHouse(houseId)} answered 304 (nothing changed): no-op, still counted`;
-        pushEvent('pull', `${sourceLabelForHouse(houseId)}: 304 not-modified, zero entries (no-op)`);
+        houseStats.lastActionText = `${label} answered 304 (nothing changed): no-op, still counted`;
+        pushEvent('pull', `${label}: 304 not-modified, zero entries (no-op)`);
       } else {
         houseStats.errors += 1;
         houseStats.lastActionAtSec = finishedAt;
-        houseStats.lastActionText = `${sourceLabelForHouse(houseId)} pull failed (http ${pulled.status || 'none'})`;
-        pushEvent('pull-error', `${sourceLabelForHouse(houseId)}: pull failed with http ${pulled.status || 'none'}`);
+        houseStats.lastActionText = `${label} pull failed (http ${pulled.status || 'none'})`;
+        pushEvent('pull-error', `${label}: pull failed with http ${pulled.status || 'none'}`);
       }
       return;
     }
@@ -260,7 +416,7 @@ function createPoller({ db, client, settingsStore, log }) {
 
     // Pseudo entities land in the kinds table only (never fetched, never priced additively).
     if (pseudoRows.length > 0) {
-      const regNow = region();
+      const regNow = sNow.region;
       const kindUpsert = db.prepare(`
         INSERT INTO item_kinds (region, item_id, kind, detail, detected_at)
         VALUES (?, ?, 'pet-cage', ?, ?)
@@ -278,7 +434,7 @@ function createPoller({ db, client, settingsStore, log }) {
         }
       });
       writeKinds();
-      if (log) log('info', `poller: house ${houseId} carried ${pseudoKinds} caged pet pseudo entit(ies): recorded in item_kinds, excluded from pricing`);
+      if (log) log('info', `poller: ${label} carried ${pseudoKinds} caged pet pseudo entit(ies): recorded in item_kinds, excluded from pricing`);
     }
 
     // Cache the fresh Last-Modified of this exact endpoint so the NEXT pull can be
@@ -291,11 +447,11 @@ function createPoller({ db, client, settingsStore, log }) {
     const insertBatch = db.transaction(() => {
       const insert = db.prepare(`
         INSERT OR IGNORE INTO auction_snapshots
-          (house_id, fetched_at_utc, item_id, min_copper, normal_copper, max_copper, total_quantity, auction_count)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+          (house_id, fetched_at_utc, region, item_id, min_copper, normal_copper, max_copper, total_quantity, auction_count)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
       `);
       for (const [itemId, p] of prices) {
-        insert.run(houseId, fetchedAtUtc, itemId, p.min, p.normal, p.max, p.totalQuantity, p.auctionCount);
+        insert.run(houseId, fetchedAtUtc, reg, itemId, p.min, p.normal, p.max, p.totalQuantity, p.auctionCount);
         storedRows += 1;
         itemIds.push(itemId);
       }
@@ -306,13 +462,13 @@ function createPoller({ db, client, settingsStore, log }) {
     if (distributions.size > 0) {
       const insertDist = db.prepare(`
         INSERT OR IGNORE INTO listing_distributions
-          (house_id, fetched_at_utc, item_id, bucket_count, range_low_copper, range_high_copper, buckets_json)
-        VALUES (?, ?, ?, ?, ?, ?, ?)
+          (house_id, fetched_at_utc, region, item_id, bucket_count, range_low_copper, range_high_copper, buckets_json)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?)
       `);
       const writeDists = db.transaction(() => {
         for (const [itemId, dist] of distributions) {
           const ok = insertDist.run(
-            houseId, fetchedAtUtc, itemId, dist.buckets.length, dist.low, dist.high,
+            houseId, fetchedAtUtc, reg, itemId, dist.buckets.length, dist.low, dist.high,
             JSON.stringify({ buckets: dist.buckets })
           );
           storedDistributions += ok.changes;
@@ -323,15 +479,19 @@ function createPoller({ db, client, settingsStore, log }) {
 
     // Queue the item ids this dump touched that have no synced item row yet (background
     // catch-up drains the queue continuously; the freshness re-check means known ids cost
-    // nothing). Pseudo ids are excluded by design: prices never contained them.
-    for (let i = 0; i < itemIds.length; i += ID_EXISTENCE_CHUNK) {
-      const chunk = itemIds.slice(i, i + ID_EXISTENCE_CHUNK);
-      const known = new Set(
-        db.prepare(`SELECT id FROM items WHERE region = ? AND id IN (${chunk.map(() => '?').join(', ')})`)
-          .all(reg, ...chunk)
-          .map((row) => row.id)
-      );
-      client.enqueueItemIds(chunk.filter((id) => !known.has(id)));
+    // nothing). Pseudo ids are excluded by design: prices never contained them. The
+    // catch-up queue is single region (the configured one): pulls from OTHER regions
+    // defer naming until a region-aware queue lands, rather than mis-namespace the ids.
+    if (reg === sNow.region) {
+      for (let i = 0; i < itemIds.length; i += ID_EXISTENCE_CHUNK) {
+        const chunk = itemIds.slice(i, i + ID_EXISTENCE_CHUNK);
+        const known = new Set(
+          db.prepare(`SELECT id FROM items WHERE region = ? AND id IN (${chunk.map(() => '?').join(', ')})`)
+            .all(reg, ...chunk)
+            .map((row) => row.id)
+        );
+        client.enqueueItemIds(chunk.filter((id) => !known.has(id)));
+      }
     }
 
     db.prepare(`
@@ -340,11 +500,11 @@ function createPoller({ db, client, settingsStore, log }) {
     `).run(houseId, reg, startedAt, finishedAt, 200, pulled.bytes, pulled.auctions.length, routeForm,
       `stored ${storedRows} item snapshot(s), ${storedDistributions} depth capture(s), ${pulled.auctions.length} raw entr(ies), ${pseudoKinds} pseudo ent(ies) skipped`);
 
-    log('info', `poller: house ${houseId} pull stored ${storedRows} snapshot row(s), ${storedDistributions} depth distribution(s) from ${pulled.auctions.length} entr(ies) in ${pulled.ms} ms`);
+    log('info', `poller: ${label} (market ${entry.key}) pull stored ${storedRows} snapshot row(s), ${storedDistributions} depth distribution(s) from ${pulled.auctions.length} entr(ies) in ${pulled.ms} ms`);
     houseStats.completed += 1;
     houseStats.lastActionAtSec = Math.floor(Date.now() / 1000);
-    houseStats.lastActionText = `${sourceLabelForHouse(houseId)} pulled: ${pulled.auctions.length} entr(ies), ${storedRows} snapshot row(s)`;
-    pushEvent('pull', `${sourceLabelForHouse(houseId)}: pull complete, ${pulled.auctions.length} entr(ies), ${(pulled.bytes / 1024 / 1024).toFixed(1)} MB in payload, ${storedRows} snapshot row(s)`);
+    houseStats.lastActionText = `${label} pulled: ${pulled.auctions.length} entr(ies), ${storedRows} snapshot row(s)`;
+    pushEvent('pull', `${label}: pull complete, ${pulled.auctions.length} entr(ies), ${(pulled.bytes / 1024 / 1024).toFixed(1)} MB in payload, ${storedRows} snapshot row(s)`);
   }
 
   // Continuous background metadata catch-up: bounded pool, priority lane for page-visible
@@ -402,6 +562,7 @@ function createPoller({ db, client, settingsStore, log }) {
   function start() {
     if (timer) return;
     log('info', 'poller: starting (in-process scheduler, no system cron)');
+    lastEnabledKeys = enabledMarketsNow();
     client.setEventSink((kind, text) => {
       pushEvent(kind, text);
       if (kind === '429') itemStats.lastActionText = 'rate limited: bounded backoff, then one retry';
@@ -448,22 +609,38 @@ function createPoller({ db, client, settingsStore, log }) {
     };
   }
 
-  // Coverage sweep progress (package B renders the tile; data lives here now).
+  // Coverage sweep progress (the status page renders the tile; plan based now):
+  // scheduled = enabled markets with a mapped house id, pulled = those pulled in window.
+  // Keys are (house_id, region) pairs: the shared house id band across regions makes the
+  // region part of the pair mandatory.
   function sweepProgress() {
     const s = settingsStore.get();
-    const scheduled = db.prepare('SELECT COUNT(*) AS n FROM houses WHERE region = ?').get(s.region).n;
     const windowStart = Math.floor(Date.now() / 1000) - s.pollIntervalMinutes * 2 * 60;
-    const pulledRows = db.prepare(`
-      SELECT house_id, MAX(started_at) AS last_at, COUNT(*) AS pull_rows, SUM(entries) AS entries
-      FROM pull_log
-      WHERE pull_kind = 'house' AND region = ? AND http_status = 200 AND started_at >= ?
-      GROUP BY house_id ORDER BY house_id
-    `).all(s.region, windowStart);
-    const pulled = pulledRows.length;
-    return { scheduled, pulled, windowStart, perHouse: pulledRows };
+    const list = buildPullList(s).filter((e) => e.houseId !== null);
+    const scheduled = list.length;
+    const perSource = [];
+    const pullRow = db.prepare(`
+      SELECT MAX(p.started_at) AS last_at, COUNT(*) AS pull_rows, COALESCE(SUM(p.entries), 0) AS entries
+      FROM pull_log p
+      WHERE p.pull_kind = 'house' AND p.http_status = 200 AND p.started_at >= ?
+        AND p.house_id = ? AND p.region = ?
+    `);
+    for (const entry of list) {
+      const row = pullRow.get(windowStart, entry.houseId, entry.region);
+      if (row && row.pull_rows > 0) {
+        perSource.push({
+          key: entry.key,
+          label: entry.label,
+          lastAt: row.last_at,
+          pullRows: row.pull_rows,
+          entries: row.entries
+        });
+      }
+    }
+    return { scheduled, pulled: perSource.length, windowStart, perSource };
   }
 
-  // Observability snapshot for the status page (package B): queues, events, schedule.
+  // Observability snapshot for the status page: queues, events, plan state, schedule.
   function getObservability() {
     const counters = client.metadataCounters();
     const backoffActive = counters.backoffActiveMs > 0;
@@ -480,17 +657,40 @@ function createPoller({ db, client, settingsStore, log }) {
       lastActionAtSec: itemStats.lastActionAtSec,
       lastActionText: itemStats.lastActionText
     };
+    const plan = {
+      enabledKeys: enabledMarketsNow(),
+      entries: buildPullList(settingsStore.get()).map((e) => ({
+        key: e.key,
+        label: e.label,
+        region: e.region,
+        houseId: e.houseId,
+        resolved: e.houseId !== null
+      })),
+      discoveryBackoffs: Array.from(regionDiscoveryBackoff.entries())
+        .filter(([, until]) => until > Date.now())
+        .map(([reg, until]) => ({ region: reg, untilSec: Math.floor(until / 1000) }))
+    };
     return {
       startedAtSec,
       events: events.slice(-40).reverse(),
       house,
       items,
       backoffActiveMs: counters.backoffActiveMs,
-      scheduleForHouse
+      plan,
+      scheduleForMarketKey
     };
   }
 
-  return { start, stop, tick, summary, sweepProgress, getObservability, pushEvent };
+  return {
+    start,
+    stop,
+    tick,
+    summary,
+    sweepProgress,
+    getObservability,
+    notifyPlanChanged,
+    pushEvent
+  };
 }
 
 module.exports = { createPoller };

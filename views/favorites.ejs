@@ -1,0 +1,79 @@
+<%- include('partials/header', { active: 'favorites' }) %>
+<h1 class="page-title">Favorites</h1>
+<p class="page-sub">This browser's starred items: no accounts, nothing stored on the server. The list follows the site view selector above.</p>
+
+<% if (marketScope && marketScope.caption) { %>
+  <p class="panel-note"><%= marketScope.caption %></p>
+<% } %>
+<% if (listCappedNote) { %>
+  <div class="notice notice-ok" role="status" aria-live="polite"><%= listCappedNote %></div>
+<% } %>
+
+<% if (!hasIds) { %>
+  <div class="empty-panel">
+    <h3>Nothing starred yet</h3>
+    <p>Star items from any market table (the star column on the left) or from an item page header, and they gather here. The starred list lives in this browser.</p>
+    <p><a class="btn" href="/">Browse the market tables</a></p>
+  </div>
+<% } else if (rows.length > 0) { %>
+  <div class="table-scroll">
+    <table class="items-table" id="favorites-table">
+      <thead>
+        <tr>
+          <th scope="col" class="cell-star-head"><span class="sr-only-text">Star</span></th>
+          <th scope="col">Item</th>
+          <th scope="col" class="num">Min</th>
+          <th scope="col" class="num">Normal</th>
+          <th scope="col" class="num">Max</th>
+          <th scope="col" class="num">Change (<%= changeWindowHours %>h)</th>
+          <th scope="col" class="num"><span title="7-day context change">7d</span></th>
+        </tr>
+      </thead>
+      <tbody>
+        <% rows.forEach(function (row) { %>
+          <tr class="<%= row.inScope ? '' : 'is-out-of-scope' %>">
+            <td class="cell-star">
+              <button type="button" class="star-toggle" data-star-id="<%= row.id %>" aria-pressed="false" aria-label="Star <%= row.name %>">
+                <span class="star-glyph" aria-hidden="true">★</span>
+              </button>
+            </td>
+            <td class="cell-name">
+              <a class="item-link <%= row.isUnnamed ? 'is-unnamed' : '' %>" href="<%= row.href %>" data-item-id="<%= row.id %>"><%= row.name %></a>
+            </td>
+            <% if (row.inScope) { %>
+              <td class="num"><%= row.minText %></td>
+              <td class="num"><%= row.normalText %></td>
+              <td class="num"><%= row.maxText %></td>
+              <td class="num">
+                <span class="trend <%= 'trend-' + row.change.direction %>">
+                  <span class="trend-mark" aria-hidden="true"></span><%= row.change.text %>
+                </span>
+              </td>
+              <td class="num">
+                <span class="trend <%= 'trend-' + row.change7d.direction %> trend-context">
+                  <span class="trend-mark" aria-hidden="true"></span><%= row.change7d.text %>
+                </span>
+              </td>
+            <% } else { %>
+              <td class="num">-</td>
+              <td class="num">-</td>
+              <td class="num">-</td>
+              <td class="num num-plain">no data in this view</td>
+              <td class="num num-plain">-</td>
+            <% } %>
+          </tr>
+        <% }) %>
+      </tbody>
+    </table>
+  </div>
+  <p class="panel-note">Prices update as the enabled markets' pulls land; the change columns follow the window set on the settings page. Unnamed items heal their names as metadata syncs.</p>
+  <script src="/js/watchlist.js" defer></script>
+<% } else { %>
+  <div class="empty-panel">
+    <h3>The starred ids have no rows yet</h3>
+    <p>Every starred id is listed below even when this view has no data for it yet, but none of them produced a row this time. If an id never exists in the stored data it stays here as its raw id.</p>
+    <p><a class="btn" href="/">Back to markets</a></p>
+  </div>
+  <script src="/js/watchlist.js" defer></script>
+<% } %>
+<%- include('partials/footer') %>

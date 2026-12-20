@@ -1,9 +1,9 @@
 <%- include('partials/header', { active: 'status' }) %>
-<meta http-equiv="refresh" content="15">
+<div id="status-content">
 <div class="status-head">
   <h1 class="page-title">Status</h1>
   <p class="page-sub">Read-only observability view. Every queue, source, and insight on one page, auto-refreshing about every 15 seconds. <%= tzNote %>.</p>
-  <p class="status-tools"><a class="btn" href="/status">Refresh now</a><span class="badge">auto-refresh on</span></p>
+  <p class="status-tools"><a class="btn" href="/status" data-status-refresh>Refresh now</a><span class="badge">auto-refresh on</span></p>
 </div>
 
 <div class="tiles-row">
@@ -12,7 +12,7 @@
   <div class="tile"><span class="tile-num"><%= tiles.coveragePctText %></span><span class="tile-label">Names known</span><span class="tile-sub" id="tile-coverage-detail"><%= tiles.coverageDetailText || 'coverage detail' %></span></div>
   <div class="tile"><span class="tile-num tile-text"><%= tiles.oldestText %></span><span class="tile-label">Oldest snapshot</span></div>
   <div class="tile"><span class="tile-num tile-text"><%= tiles.newestText %></span><span class="tile-label">Newest snapshot</span></div>
-  <div class="tile"><span class="tile-num"><%= tiles.purgePreviewText %></span><span class="tile-label">Rows older than 7d (purge preview, nothing purges)</span></div>
+  <div class="tile"><span class="tile-num"><%= tiles.purgePreviewText %></span><span class="tile-label"><%= tiles.purgePreviewLabel %></span></div>
 </div>
 
 <div class="status-grid">
@@ -22,8 +22,11 @@
       <div class="value-row"><dt>Sources pulled</dt><dd class="num"><%= sweep.pulledText %> of <%= sweep.scheduledText %> scheduled (about <%= sweep.windowHoursText %> h window)</dd></div>
       <div class="value-row"><dt>Next scheduled source</dt><dd class="num"><%= sweep.nextSourceText %></dd></div>
       <div class="value-row"><dt>Endpoint route form</dt><dd class="num"><%= routeForm %></dd></div>
+      <div class="value-row"><dt>Markets on plan</dt><dd class="num"><%= plan.countText %> (<%= plan.text %>)</dd></div>
+      <div class="value-row"><dt>Change window</dt><dd class="num"><%= plan.changeWindowHours %> h</dd></div>
+      <div class="value-row"><dt>Retention</dt><dd class="num"><%= plan.retentionText %></dd></div>
     </dl>
-    <p class="panel-note">Sources follow the three-coordinate law: region, ruleset, faction (the faction is the market). House ids stay internal.</p>
+    <p class="panel-note">Sources follow the three-coordinate law: region, ruleset, faction (the faction is the market). House ids stay internal. The plan follows the settings download matrix; saves apply live.</p>
   </section>
 
   <section class="panel" aria-label="Blizzard API state">
@@ -50,7 +53,7 @@
         <div class="value-row"><dt>Completed since start</dt><dd class="num"><%= q.completedText %></dd></div>
         <div class="value-row"><dt>Errors</dt><dd class="num"><%= q.errorsText %></dd></div>
         <% if (q.rateLimitedText !== null) { %><div class="value-row"><dt>429s seen</dt><dd class="num"><%= q.rateLimitedText %></dd></div><% } %>
-        <div class="value-row"><dt>Last action (Eastern)</dt><dd class="num"><%= q.lastActionText %></dd></div>
+        <div class="value-row"><dt>Last action (<%= tzShortLabel %>)</dt><dd class="num"><%= q.lastActionText %></dd></div>
       </dl>
       <p class="queue-line"><%= q.line %></p>
     </div>
@@ -63,7 +66,9 @@
     <label class="filter-item" for="filter-region">Region
       <select id="filter-region" class="field-select">
         <option value="">all</option>
-        <option value="us">US</option>
+        <% regionOptions.forEach(function (o) { %>
+          <option value="<%= o.value %>"><%= o.label %></option>
+        <% }) %>
       </select>
     </label>
     <label class="filter-item" for="filter-ruleset">Ruleset
@@ -92,9 +97,12 @@
       <thead>
         <tr>
           <th scope="col">Source</th>
-          <th scope="col">Last pull (Eastern)</th>
+          <th scope="col">Plan</th>
+          <th scope="col">Last pull (<%= tzShortLabel %>)</th>
           <th scope="col">Last result</th>
           <th scope="col" class="num">Entries</th>
+          <th scope="col" class="num">Snapshot rows</th>
+          <th scope="col">First snapshot</th>
           <th scope="col">Snapshot age</th>
           <th scope="col">Next scheduled</th>
         </tr>
@@ -103,9 +111,12 @@
         <% sourceTable.forEach(function (r) { %>
           <tr data-region="<%= r.dataRegion %>" data-ruleset="<%= r.dataRuleset %>" data-faction="<%= r.dataFaction %>">
             <td><%= r.label %></td>
+            <td><span class="badge"><%= r.planText %></span></td>
             <td><%= r.lastPullText %> <span class="table-note">(<%= r.lastPullRelative %>)</span></td>
             <td><%= r.lastResult %></td>
             <td class="num"><%= r.entriesText %></td>
+            <td class="num"><%= r.snapshotCountText %></td>
+            <td><%= r.firstSnapshotText %></td>
             <td><%= r.snapshotAge %></td>
             <td><%= r.nextScheduledText %></td>
           </tr>
@@ -117,7 +128,7 @@
 </section>
 
 <section class="panel" aria-label="Recent events">
-  <h2 class="panel-title">Recent events (Eastern)</h2>
+  <h2 class="panel-title">Recent events (<%= tzShortLabel %>)</h2>
   <% if (hasEvents) { %>
     <ul class="event-list">
       <% events.forEach(function (e) { %>
@@ -131,4 +142,6 @@
     </div>
   <% } %>
 </section>
+</div>
+<script src="/js/status-poll.js" defer></script>
 <%- include('partials/footer') %>

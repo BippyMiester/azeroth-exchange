@@ -17,9 +17,25 @@
     </a>
     <nav class="site-nav" aria-label="Main">
       <a class="nav-link<%= active === 'markets' ? ' is-active' : '' %>" href="/">Markets</a>
+      <a class="nav-link<%= active === 'favorites' ? ' is-active' : '' %>" href="/favorites">Favorites</a>
       <a class="nav-link<%= active === 'settings' ? ' is-active' : '' %>" href="/settings">Settings</a>
       <a class="nav-link<%= active === 'status' ? ' is-active' : '' %>" href="/status">Status</a>
     </nav>
+    <% if (typeof enabledSources !== 'undefined' && enabledSources && enabledSources.length > 0) { %>
+    <div class="source-picker" id="source-picker-box">
+      <label class="source-picker-label" for="source-picker">View</label>
+      <select id="source-picker" class="source-picker-select" data-source-picker aria-label="View one market at a time">
+        <% enabledSources.forEach(function (f) { %>
+          <% if (!f.resolved) { %>
+            <option value="<%= f.key %>" disabled <%= (typeof picker !== 'undefined' && picker.current === f.key) ? 'selected' : '' %>><%= f.pickLabel || f.label %> (<%= f.collectingNote || 'collecting data' %>)</option>
+          <% } else { %>
+            <option value="<%= f.key %>" <%= (typeof picker !== 'undefined' && picker.current === f.key) ? 'selected' : '' %>><%= f.pickLabel || f.label %><%= f.collectingNote ? ' (' + f.collectingNote + ')' : '' %></option>
+          <% } %>
+        <% }) %>
+      </select>
+    </div>
+    <% } %>
   </div>
 </header>
+<script src="/js/source-picker.js" defer></script>
 <main id="main" class="page">

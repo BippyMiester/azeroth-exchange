@@ -17,8 +17,10 @@ const { createStore } = require('./store');
 const { createCredentials } = require('./credentials');
 const { createClient } = require('./blizzard/client');
 const { createPoller } = require('./poller');
+const { createHousekeeping } = require('./housekeeping');
 const { createPagesRouter } = require('./routes/pages');
 const { createApiRouter } = require('./routes/api');
+const { setDisplayTimezone } = require('./format');
 
 // Advanced knob: an alternate data directory (tests, backups; default is the repo data dir).
 // Everything runtime: the sqlite database, settings.json, data caches, and logs live here.
@@ -44,6 +46,9 @@ function main() {
   const credentialsStore = createCredentials({ dataDir, log });
   const store = createStore({ db, settingsStore });
   const client = createClient({ db, settingsStore, credentialsStore, log });
+  // The display timezone (phase 2): one formatter rule, set at boot from the setting and
+  // re-set after every settings save (the save handler owns that second call).
+  setDisplayTimezone(settingsStore.get().displayTimezone);
   const appStartedAtMs = Date.now();
 
   const app = express();
@@ -81,8 +86,12 @@ function main() {
     next();
   });
 
-  const poller = createPoller({ db, client, settingsStore, log });
-  const pagesRouter = createPagesRouter({ store, client, settingsStore, credentialsStore, poller, log, appStartedAtMs, dataDir });
+  const housekeeping = createHousekeeping({ db, settingsStore, log });
+  const poller = createPoller({ db, client, settingsStore, housekeeping, log });
+  // The housekeeping sweep events ride the poller's event ring (the same late-binding
+  // pattern the client uses for its events).
+  housekeeping.setEventSink((kind, text) => poller.pushEvent(kind, text));
+  const pagesRouter = createPagesRouter({ store, client, settingsStore, credentialsStore, poller, housekeeping, log, appStartedAtMs, dataDir });
   const apiRouter = createApiRouter({ store, log: undefined });
 
   app.use(pagesRouter);
@@ -91,7 +100,7 @@ function main() {
   // Everything else: the styled not-found page (also covers unknown item ids reached this way).
   app.use((req, res) => {
     res.status(404);
-    res.render('404', { title: 'Not found' });
+    res.render('404', { title: 'Not found', noteText: null });
   });
 
   // Friendly error page (never a crash, never a popup).
@@ -102,7 +111,7 @@ function main() {
       return;
     }
     res.status(500);
-    res.render('404', { title: 'Something went wrong' });
+    res.render('404', { title: 'Something went wrong', noteText: null });
   });
 
   const settingsNow = settingsStore.get();

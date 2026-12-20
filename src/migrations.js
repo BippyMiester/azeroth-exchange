@@ -176,6 +176,45 @@ CREATE TABLE IF NOT EXISTS listing_distributions (
 
 CREATE INDEX IF NOT EXISTS idx_dist_item_time ON listing_distributions (item_id, fetched_at_utc);
 `
+  },
+  {
+    id: '004_retention_time_index',
+    sql: `
+-- Retention and scope read paths (phase 2, additive): global age filters over the
+-- snapshot table (retention sweep, purge preview, first snapshot per source) filter on
+-- fetched_at_utc across all houses, so a leading-time index keeps those lookups on
+-- indexed columns instead of a full table scan. Only an index is created; no rows change.
+CREATE INDEX IF NOT EXISTS idx_snap_fetched_time ON auction_snapshots (fetched_at_utc);
+`
+  },
+  {
+    id: '005_region_keyed_rows',
+    sql: `
+-- Row-level region keying (phase 2, additive, exposed by the live multi-region proof):
+-- Forever shares ONE house id band across regions (the 2026-12-20 eu probe listed the
+-- same 15 ids as us), so (house_id, fetched_at_utc, item_id) alone cannot tell a US
+-- house 111 row from an EU house 111 row. The column is added and every existing row
+-- backfills from the pull_log row that stored it (house_id + started_at <= fetched_at),
+-- falling back to 'us' (every phase 1 install was single region: 'us'). No rows are
+-- dropped, rewritten in content, or reseeds; the pre-migration backup covers the file.
+ALTER TABLE auction_snapshots ADD COLUMN region;
+UPDATE auction_snapshots SET region = COALESCE(
+  (SELECT p.region FROM pull_log p
+   WHERE p.pull_kind = 'house' AND p.house_id = auction_snapshots.house_id
+     AND p.started_at <= auction_snapshots.fetched_at_utc
+   ORDER BY p.started_at DESC, p.id DESC LIMIT 1),
+  'us'
+);
+
+ALTER TABLE listing_distributions ADD COLUMN region;
+UPDATE listing_distributions SET region = COALESCE(
+  (SELECT p.region FROM pull_log p
+   WHERE p.pull_kind = 'house' AND p.house_id = listing_distributions.house_id
+     AND p.started_at <= listing_distributions.fetched_at_utc
+   ORDER BY p.started_at DESC, p.id DESC LIMIT 1),
+  'us'
+);
+`
   }
 ];
 

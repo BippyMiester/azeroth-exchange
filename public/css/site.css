@@ -10,7 +10,8 @@
      borders (5px/8px triangles, 10px x 2px flat mark), the category caret triangle
      (5px/6px), and the brand-mark bar geometry.
    - Touch-target sizing: 44px minimum heights (and the 46px field variant), 22px checkbox,
-     10px legend dots.
+     10px legend dots. The market-check glyph geometry (the check mark drawn with the
+     border trick) is a rendering element like the trend marks.
    - Layout constraints: max-widths (560px/640px/720px, sidebar 220px, cards 110px+),
      which size containers, not rhythm.
    - Offscreen positioning: the skip-link and screen-reader-text left: -9999px (focus
@@ -160,7 +161,6 @@ a:hover { text-decoration: underline; }
   padding: var(--space-2) var(--space-4);
   display: flex;
   align-items: center;
-  justify-content: space-between;
   gap: var(--space-3);
   flex-wrap: wrap;
 }
@@ -184,6 +184,9 @@ a:hover { text-decoration: underline; }
     linear-gradient(var(--ax-accent-warn-text), var(--ax-accent-warn-text)) center bottom / 16px 3px no-repeat;
 }
 .site-nav { display: flex; gap: var(--space-1); flex-wrap: wrap; }
+/* The picker pushes itself to the trailing edge (margin-left auto below); the nav keeps
+   its place next to the brand whether or not the current page carries picker locals
+   (error pages render without it, and the header must read the same either way). */
 .nav-link {
   display: inline-flex;
   align-items: center;
@@ -226,6 +229,7 @@ a:hover { text-decoration: underline; }
   background: var(--ax-surface-2);
   color: var(--text-dim);
   font-size: 0.8rem;
+  white-space: nowrap;
 }
 .is-unnamed { color: var(--text-dim); font-style: italic; }
 
@@ -297,6 +301,10 @@ a:hover { text-decoration: underline; }
   clip: rect(0 0 0 0);
   white-space: nowrap;
 }
+/* The subclass list: ALWAYS respect the hidden attribute (an author display rule beats
+   the UA hidden rule otherwise, which is exactly the bug that made every branch's
+   subclasses permanently visible and the collapse feel broken). */
+.cat-sub[hidden] { display: none; }
 .cat-sub { list-style: none; margin: var(--space-1) 0 var(--space-1); padding-left: var(--space-4); display: flex; flex-direction: column; gap: var(--space-1); }
 .cat-sub-link {
   display: flex;
@@ -331,6 +339,7 @@ a:hover { text-decoration: underline; }
   color: var(--text-faint);
   font-variant-numeric: tabular-nums;
   font-size: 0.85rem;
+  white-space: nowrap;
 }
 .cat-empty {
   color: var(--text-faint);
@@ -357,13 +366,14 @@ a:hover { text-decoration: underline; }
   justify-content: center;
   min-height: 44px;
   padding: var(--space-2) var(--space-4);
-  border-radius: var(--ax-radius-s);
+  border-radius: var(--ax-radius-pill);
   border: 1px solid var(--ax-border);
   background: var(--ax-surface-2);
   color: var(--text-dim);
   font: inherit;
   font-size: 0.9rem;
   cursor: pointer;
+  white-space: nowrap;
   transition: box-shadow 0.15s ease, color 0.15s ease, border-color 0.15s ease;
 }
 .chip:hover { color: var(--text); text-decoration: none; }
@@ -435,6 +445,7 @@ button.chip { width: auto; }
 }
 .items-table tbody tr:hover { background: var(--ax-below-surface); }
 .items-table tbody tr:last-child td { border-bottom: none; }
+.items-table .cell-name { white-space: nowrap; }
 .num { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .cell-name { min-width: 200px; }
 .item-link {
@@ -447,7 +458,7 @@ button.chip { width: auto; }
 .cell-notes { max-width: 360px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-dim); }
 
 /* Trend indicator */
-.trend { display: inline-flex; align-items: center; gap: var(--space-2); justify-content: flex-end; }
+.trend { display: inline-flex; align-items: center; gap: var(--space-2); justify-content: flex-end; white-space: nowrap; }
 .trend-mark { width: 0; height: 0; border-left: 5px solid transparent; border-right: 5px solid transparent; }
 .trend-up { color: var(--trend-up); }
 .trend-up .trend-mark { border-bottom: 8px solid var(--trend-up); }
@@ -456,14 +467,15 @@ button.chip { width: auto; }
 .trend-flat { color: var(--trend-flat); }
 .trend-flat .trend-mark { width: 10px; height: 2px; border: none; background: var(--trend-flat); border-radius: 1px; }
 
-/* Panels and empty states: glass surfaces with the card glow. */
+/* Panels and empty states: glass surfaces with the card glow. Section-to-section gaps
+   (margin-bottom 24) read clearly larger than the 16px within-section padding. */
 .panel {
   background: var(--ax-surface-1);
   border: 1px solid var(--ax-border);
   border-radius: var(--ax-radius-l);
   box-shadow: var(--ax-glow-card);
   padding: var(--space-4);
-  margin: 0 0 var(--space-4);
+  margin: 0 0 var(--space-5);
 }
 .panel-title { margin: 0 0 var(--space-3); font-size: 0.9rem; color: var(--text-faint); text-transform: uppercase; letter-spacing: 0.07em; }
 .panel-note { color: var(--text-faint); font-size: 0.82rem; margin: var(--space-2) 0 0; }
@@ -509,6 +521,17 @@ button.chip { width: auto; }
   border-color: var(--ax-accent-warn-border);
   box-shadow: 0 0 14px var(--ax-accent-warn-glow);
 }
+.btn-danger {
+  border-color: var(--ax-accent-danger-border);
+  color: var(--ax-accent-danger-text);
+}
+.btn-danger:hover {
+  background: var(--ax-surface-2);
+  color: var(--ax-accent-danger-text);
+  border-color: var(--ax-accent-danger-border);
+  box-shadow: 0 0 14px var(--ax-accent-danger-glow);
+}
+.btn-danger[disabled] { opacity: 0.55; cursor: not-allowed; box-shadow: none; }
 .back-row { margin-top: var(--space-1); }
 
 /* Notice banner (inline confirmation, no dialogs) */
@@ -533,11 +556,13 @@ button.chip { width: auto; }
 .item-meta { color: var(--text-dim); margin: 0 0 var(--space-4); display: flex; gap: var(--space-2); flex-wrap: wrap; }
 .items-grid {
   display: grid;
-  grid-template-columns: 1fr;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--space-4);
 }
 @media (min-width: 980px) {
-  .items-grid { grid-template-columns: 300px minmax(0, 1fr); align-items: start; gap: var(--space-5); }
+  /* One terminal panel remains today: it spans the full content width, so the chart
+     terminal no longer sits in a squeezed 300px column with an empty neighbor. */
+  .items-grid { grid-template-columns: minmax(0, 1fr); gap: var(--space-5); }
 }
 .value-list { margin: 0; }
 .value-row {
@@ -547,10 +572,13 @@ button.chip { width: auto; }
   gap: var(--space-3);
   padding: var(--space-2) 0;
   border-bottom: 1px solid var(--ax-border);
+  min-width: 0;
 }
 .value-row:last-child { border-bottom: none; }
-.value-row dt { color: var(--text-dim); }
-.value-row dd { margin: 0; font-variant-numeric: tabular-nums; }
+.value-row dt { color: var(--text-dim); min-width: 0; }
+/* The value rows carry long readable strings on .num boxes: let THEM wrap at the panel
+   level (the pill law covers pills, not these values; table .num cells keep nowrap). */
+.value-row dd { margin: 0; font-variant-numeric: tabular-nums; min-width: 0; white-space: normal; }
 .chart-controls {
   display: flex;
   align-items: center;
@@ -616,6 +644,7 @@ button.chip { width: auto; }
   font-weight: 650;
   font-variant-numeric: tabular-nums;
   letter-spacing: 0.01em;
+  white-space: nowrap;
 }
 .hero-price .p-g { color: var(--ax-accent-warn-text); }
 .hero-price .p-s { color: var(--ax-text); }
@@ -725,6 +754,9 @@ button.chip { width: auto; }
 }
 .form-actions { margin: var(--space-1) 0 0; }
 .form-actions .btn { min-width: 160px; min-height: 46px; }
+/* The page-level form action row (the settings Save button sits outside any panel):
+   close the page with the section rhythm instead of hugging the panel above. */
+.page > .form-actions { margin: 0 0 var(--space-5); }
 .form-actions-inline { display: flex; align-items: center; gap: var(--space-2); flex-wrap: wrap; }
 .field-input-wide { max-width: 560px; width: 100%; }
 .value-note { color: var(--text-dim); font-size: 0.9rem; }
@@ -749,8 +781,9 @@ button.chip { width: auto; }
   flex-direction: column;
   gap: var(--space-1);
   min-height: 44px;
+  min-width: 0;
 }
-.tile-num { font-size: 1.15rem; font-weight: 600; font-variant-numeric: tabular-nums; color: var(--ax-text-strong); }
+.tile-num { font-size: 1.15rem; font-weight: 600; font-variant-numeric: tabular-nums; color: var(--ax-text-strong); white-space: nowrap; }
 .tile-num.tile-text { font-size: 0.85rem; font-weight: 550; }
 .tile-label { color: var(--text-faint); font-size: 0.75rem; }
 .tile-sub { color: var(--text-faint); font-size: 0.72rem; }
@@ -811,3 +844,363 @@ button.chip { width: auto; }
 
 /* Not found */
 .notfound-panel { margin-top: var(--space-5); }
+
+/* ---- Phase 2 settings V2 frontend (matrix, source picker, purge dialog) ---- */
+
+/* Site header source picker: a slim labeled select beside the nav. */
+.site-header-inner { flex-wrap: wrap; row-gap: var(--space-2); }
+.source-picker {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin-left: auto;
+}
+.source-picker-label {
+  color: var(--ax-text-muted);
+  font-size: 0.85rem;
+  font-weight: 550;
+}
+.source-picker-select {
+  min-height: 44px;
+  min-width: 150px;
+  max-width: min(52vw, 340px);
+  padding: var(--space-1) var(--space-3);
+  border-radius: var(--ax-radius-m);
+  border: 1px solid var(--ax-border-strong);
+  background: var(--ax-surface-2);
+  color: var(--text);
+  font: inherit;
+}
+.source-picker-select:hover { border-color: var(--ax-accent-primary-border); }
+.source-picker-select:focus-visible { outline: 2px solid var(--ax-border-focus); outline-offset: 1px; }
+@media (max-width: 719px) {
+  .source-picker { margin-left: 0; width: 100%; }
+  .source-picker-select { flex: 1; max-width: none; }
+}
+
+/* Download matrix: one compact table per region, faction rows, ruleset columns. */
+.matrix-region { margin: 0 0 var(--space-4); }
+.matrix-region:last-of-type { margin-bottom: 0; }
+.matrix-table {
+  width: 100%;
+  max-width: 340px;
+  border-collapse: collapse;
+}
+.matrix-col-head {
+  color: var(--ax-text-muted);
+  font-size: 0.8rem;
+  font-weight: 550;
+  text-align: center;
+  padding: var(--space-1) var(--space-2) var(--space-2);
+}
+.matrix-faction-head {
+  font-size: 0.8rem;
+  color: var(--ax-accent-primary-text);
+  font-weight: 550;
+  padding: var(--space-1) var(--space-2) var(--space-2);
+}
+.matrix-faction-cell {
+  color: var(--text);
+  font-size: 0.85rem;
+  font-weight: 550;
+  text-align: left;
+  white-space: nowrap;
+  padding: var(--space-1) var(--space-2);
+}
+.matrix-cell { text-align: center; padding: var(--space-1) var(--space-2); }
+
+/* Market checkbox chip: the label is the 44px touch target; the box itself stays a
+   rendering element like the other checkbox exceptions. */
+.market-chip {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 44px;
+  min-height: 44px;
+  border-radius: var(--ax-radius-m);
+  border: 1px solid var(--ax-border);
+  background: var(--ax-surface-inset);
+  cursor: pointer;
+  padding: var(--space-1);
+  transition: border-color 0.15s ease, box-shadow 0.15s ease, background 0.15s ease;
+}
+.market-chip:hover { border-color: var(--ax-accent-primary-border); box-shadow: 0 0 10px var(--ax-accent-primary-glow); }
+.market-chip.is-on {
+  border-color: var(--ax-accent-success-border);
+  background: var(--ax-surface-2);
+  box-shadow: 0 0 12px var(--ax-accent-success-glow);
+}
+.market-check {
+  appearance: none;
+  width: 22px;
+  height: 22px;
+  margin: 0;
+  border-radius: var(--ax-radius-s);
+  border: 1px solid var(--ax-border-strong);
+  background: var(--ax-surface-inset);
+  cursor: pointer;
+  display: inline-block;
+  position: relative;
+}
+.market-check:focus-visible { outline: 2px solid var(--ax-border-focus); outline-offset: 2px; }
+.market-check:checked {
+  border-color: var(--ax-accent-success-border);
+  background: var(--ax-accent-success-text);
+}
+.market-check:checked::after {
+  content: '';
+  position: absolute;
+  inset: 3px 4px 7px 3px;
+  border-left: 2px solid var(--ax-surface-0);
+  border-bottom: 2px solid var(--ax-surface-0);
+  transform: rotate(-45deg);
+}
+
+/* Retention row: preset select, conditional custom number, purge now all inline. */
+.retention-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+.retention-custom { max-width: 110px; }
+
+/* Purge rows: per-market facts with the danger action at the end. */
+.purge-rows {
+  list-style: none;
+  margin: 0 0 var(--space-4);
+  padding: 0;
+  display: grid;
+  gap: var(--space-2);
+}
+.purge-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  border: 1px solid var(--ax-border);
+  border-radius: var(--ax-radius-m);
+  background: var(--ax-surface-1);
+  padding: var(--space-2) var(--space-3);
+  min-height: 44px;
+}
+.purge-row-main { display: flex; flex-direction: column; gap: var(--space-1); min-width: 0; }
+.purge-label { color: var(--ax-text-strong); font-weight: 550; }
+.purge-facts { color: var(--ax-text-muted); font-size: 0.85rem; }
+.purge-row .btn { flex-shrink: 0; }
+@media (max-width: 599px) {
+  .purge-row { flex-direction: column; align-items: stretch; }
+  .purge-row .btn { justify-content: center; }
+}
+
+/* Term caption: the view's scope caption (the series response's exact text names the
+   market being viewed; one market at a time). */
+.term-caption { margin-top: calc(-1 * var(--space-2)); }
+
+/* Confirm overlay: a styled HTML and CSS dialog. The click-through scrim, Esc, and the
+   Cancel button (safe default focus) all close it; nothing fires without a click. */
+.overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: var(--space-4);
+}
+.overlay[hidden] { display: none; }
+.overlay-backdrop {
+  position: absolute;
+  inset: 0;
+  background: var(--ax-overlay-scrim);
+  cursor: pointer;
+}
+.overlay-panel {
+  position: relative;
+  width: min(480px, 92vw);
+  border-radius: var(--ax-radius-l);
+  border: 1px solid var(--ax-accent-danger-border);
+  background: var(--ax-surface-1-solid);
+  box-shadow: var(--ax-glow-float);
+  padding: var(--space-5);
+}
+.overlay-text { color: var(--text); margin: var(--space-3) 0 var(--space-4); }
+.overlay-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  justify-content: flex-end;
+}
+.overlay-actions .btn { min-height: 44px; min-width: 110px; }
+
+/* ---- Phase 2 features: watchlist stars, movers cards, trend columns ---- */
+
+/* Star toggle: the button is the 44px hit target; the glyph tints when starred. */
+.star-toggle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 44px;
+  min-height: 44px;
+  padding: var(--space-1);
+  border: 1px solid transparent;
+  border-radius: var(--ax-radius-m);
+  background: transparent;
+  cursor: pointer;
+  color: var(--ax-text-faint);
+  font: inherit;
+  transition: color 0.15s ease, border-color 0.15s ease, text-shadow 0.15s ease;
+}
+.star-toggle:hover, .star-toggle:focus-visible {
+  color: var(--ax-accent-warn-text);
+  border-color: var(--ax-accent-warn-border);
+  box-shadow: 0 0 10px var(--ax-accent-warn-glow);
+}
+.star-toggle:focus-visible { outline: 2px solid var(--ax-border-focus); outline-offset: 1px; }
+.star-toggle .star-glyph {
+  font-size: 1.05rem;
+  line-height: 1;
+  color: transparent;
+  -webkit-text-stroke: 1px currentColor;
+  text-stroke: 1px currentColor;
+}
+.star-toggle.is-on { color: var(--ax-accent-warn-text); }
+.star-toggle.is-on .star-glyph {
+  -webkit-text-stroke: 0;
+  text-stroke: 0;
+  color: var(--ax-accent-warn-text);
+  text-shadow: 0 0 10px var(--ax-accent-warn-glow);
+}
+.star-hero-text { font-size: 0.85rem; font-weight: 550; margin-left: var(--space-1); }
+.cell-star { width: 1%; text-align: center; }
+.cell-star-head { width: 44px; }
+
+/* Window change column header sort link (toggle between high-first and low-first). */
+.col-sort {
+  display: inline-flex;
+  align-items: center;
+  color: inherit;
+  text-decoration: none;
+  white-space: nowrap;
+  /* 44px law: the anchor is the click control, so it carries a true 44px hit target.
+     Padded-hit-area pattern: the padding grows the MEASURED box to 44px while the
+     negative margins cancel it visually, so the header row keeps its compact height
+     and width (the margin box matches the old single text line). */
+  min-height: 44px;
+  margin-block: -13px;
+  padding: 2px 6px;
+  margin-inline: -6px;
+}
+.col-sort:hover { color: var(--ax-text-strong); text-decoration: none; }
+.col-sort.is-active { color: var(--ax-accent-primary-text); }
+.col-sort.is-active:hover { color: var(--ax-accent-primary-text); }
+.col-sort-glyph { font-size: 0.72rem; opacity: 0.75; margin-left: var(--space-1); }
+
+/* The 7-day context column reads a half step quieter than the window column. */
+.trend-context { opacity: 0.8; }
+.num-plain { color: var(--ax-text-muted); font-variant-numeric: normal; }
+
+/* Top movers cards: two glass cards side by side on the home board. */
+.movers-grid {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: var(--space-3);
+  margin: 0 0 var(--space-4);
+}
+@media (min-width: 720px) {
+  .movers-grid { grid-template-columns: 1fr 1fr; }
+}
+.movers-card { padding: var(--space-4); min-width: 0; }
+.movers-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  margin-bottom: var(--space-3);
+  min-width: 0;
+}
+.movers-title {
+  margin: 0;
+  font-size: 0.95rem;
+  color: var(--ax-text-strong);
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+}
+.movers-glyph {
+  width: 0;
+  height: 0;
+  display: inline-block;
+}
+.movers-glyph.is-up {
+  border-left: 5px solid transparent;
+  border-right: 5px solid transparent;
+  border-bottom: 8px solid var(--ax-accent-success-text);
+}
+.movers-glyph.is-down {
+  border-left: 5px solid transparent;
+  border-right: 5px solid transparent;
+  border-top: 8px solid var(--ax-accent-danger-text);
+}
+.movers-window { font-size: 0.75rem; color: var(--ax-text-muted); }
+.movers-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: var(--space-1);
+  min-width: 0;
+}
+.movers-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  min-height: 44px;
+  padding: var(--space-1) var(--space-2);
+  border-radius: var(--ax-radius-m);
+  background: var(--ax-below-surface);
+  min-width: 0;
+}
+.movers-link {
+  color: var(--ax-text-strong);
+  text-decoration: none;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+.movers-link:hover { text-decoration: underline; color: var(--ax-text); }
+.movers-link.is-unnamed { color: var(--ax-text-muted); font-style: italic; }
+.movers-empty {
+  margin: 0;
+  color: var(--ax-text-muted);
+  font-size: 0.9rem;
+}
+
+/* ---- Pill law (owner order, 2026-12-20): pills never wrap; they size to content ----
+   Every pill-shaped element carries white-space: nowrap and no fixed width that forces
+   a break: state badges, change-percent pills, count chips, region chips, the sort and
+   interval chips, and the hero digit groups. Table columns keep tabular numerals so
+   widths stay stable at default zoom; if a pill cannot fit at 390, the COLUMN scrolls
+   or stacks, but the pill text never breaks mid-text. The per-selector nowrap rules
+   ride the base declarations above; this block adds the polish layer. */
+
+/* Hover + focus feel: subtle, short, and motion-safe. Table rows tint on hover. */
+.items-table tbody tr { transition: background 0.15s ease; }
+.movers-row { transition: background 0.15s ease; }
+.movers-row:hover { background: var(--ax-below-surface); }
+
+/* Respect the owner's motion setting: transitions collapse to nothing. */
+@media (prefers-reduced-motion: reduce) {
+  .items-table tbody tr,
+  .movers-row,
+  .btn,
+  .chip,
+  .cat-caret,
+  .star-toggle,
+  .market-chip {
+    transition: none;
+  }
+}

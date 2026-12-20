@@ -1,0 +1,28 @@
+# Release automation: every push to the main branch runs scripts/release.js,
+# which computes the version from the conventional commit subjects, tags it,
+# updates package.json in its own [skip ci] commit, and publishes a GitHub
+# Release. The runner provides Node and gh, so nothing is installed here.
+name: Release
+
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out with full history and tags
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          fetch-tags: true
+          persist-credentials: true
+
+      - name: Cut the release
+        env:
+          GITHUB_TOKEN: "${{ github.token }}"
+        run: node scripts/release.js

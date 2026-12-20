@@ -2,6 +2,7 @@
 <div class="empty-panel notfound-panel">
   <h1 class="page-title">Nothing here</h1>
   <p>This page does not exist, or the item id is not part of the synced data.</p>
+  <% if (typeof noteText !== 'undefined' && noteText) { %><p class="panel-note"><%= noteText %></p><% } %>
   <p><a class="btn" href="/">Back to markets</a></p>
 </div>
 <%- include('partials/footer') %>

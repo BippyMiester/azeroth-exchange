@@ -33,23 +33,43 @@ There is no bypass: every page stays behind the gate until a working pair is sto
 - Replacing or removing the pair: Settings, section "Blizzard API credentials". It shows Configured with the client id and the active source; the secret reads "Stored, replace to change". The replacement form keeps the stored value for any field left empty, carries the same Test connection tool, and saves with an atomic rewrite. The poller resumes automatically when a working pair becomes available; it never resumes a toggle you paused yourself.
 - Changing credentials: nothing else to do; the change reaches the poller on its next tick (30 seconds).
 
-## Settings page fields
+## Settings page (polling, the download matrix, retention, timezone)
+
+Saving writes the local settings file atomically, shows an inline confirmation banner (no popups exist anywhere in this app), and applies most values live: the poller observes a saved plan within its 30 second tick and starts the next cycle immediately when the matrix changed (no restart). The port remains the one apply-after-restart value. Setting values and their laws:
 
 | Field | Key in settings.json | Meaning |
 | --- | --- | --- |
-| Polling enabled | pollEnabled | On: every discovered auction house is polled once per interval. Off: the poller pauses (an in-flight cycle stops gracefully). |
+| Polling enabled | pollEnabled | On: every enabled market of the download matrix is polled once per interval. Off: the poller pauses (an in-flight cycle stops gracefully). |
 | Poll interval | pollIntervalMinutes | 30 minutes, 1 hour (default), or 2 hours. Blizzard refreshes the data about hourly, so longer intervals mostly save duplicate bytes. |
-| Region | region | Only us is selectable in phase 1. eu, kr, and tw are listed but disabled until a later phase. |
+| Legacy region | region | The phase 1 single region key, kept stored with only us selectable; the download matrix below governs what actually polls. |
 | Port | port | The server port (1024 to 65535). Applies after a restart. Default 4780. |
 | Show max series by default | chartShowMaxDefault | The item chart shows min and normal always; this toggles whether the max series starts visible. The series can also be toggled per view on the item page. |
+| Download matrix | markets + marketHouseMap | Which markets poll and where their house ids came from; both detailed below. |
+| Change based on | changeWindowHours | The window behind the trend columns, the movers captions, and the favorites change header: last 12 hours (default) or last 24 hours. Applies on save. |
+| Display timezone | displayTimezone | Where timestamps render; detailed in Display timezone below. |
+| Retention | retentionDays | How long data lives; detailed in Retention and purge below. |
 
-Saving writes the local settings file and shows an inline confirmation banner (no popups exist anywhere in this app). The poller observes settings changes within 30 seconds.
+### Download matrix (what polls)
+
+The download plan is a matrix over regions (us, eu, kr, tw), rulesets (1 = PvP, 2 = Normal, 3 = Roleplay, 15 = Roleplay PvP), and factions (alliance, horde): 32 market slots, each checked or unchecked. A checked slot is polled and its rows stored; an unchecked slot is simply not polled. Keys read "us|2|horde" (lowercase, pipe separated) everywhere.
+
+- Owner default: when settings.json carries no markets key, US Normal both factions (us|2|alliance and us|2|horde) come up ON and the other 30 slots stay OFF. Data collected earlier for other markets stays stored and ages out per the retention setting; switching a slot off never deletes anything (purge is explicit).
+- The saving flow carries a marketsSubmitted marker, so a save with every slot cleared stores an empty plan: all-off is a real state, not a reset.
+- The mapping layer: the faction IS the house. The house id layout is decoded strictly from each region's own auction index (the US decode is grounded in src/sources.js; other regions learn the same layout from their own index), and the learned market key to house id mapping persists additively in marketHouseMap. Markets whose mapping cannot be derived are simply not polled: no guessed ids are ever pulled.
+
+### Retention and purge (data management)
+
+- retentionDays: an integer 1 to 365 (default 30) or the literal "never" (no automatic sweep). The settings page offers 30 days, a custom day count within the bounds, and Never.
+- The retention sweep removes snapshot rows older than the window, their depth distributions, and the matching pull log entries. It runs after each pull cycle and on every settings save; Never skips it honestly.
+- Purge now applies the saved window immediately (with retention Never it answers the skip instead of deleting).
+- The per-market purge deletes exactly that market's snapshot rows, depth distributions, and pull log entries, and only after the styled confirm dialog names the exact counts (an HTML and CSS overlay dialog: Confirm delete is the only path that deletes; Cancel takes the default focus, and Esc or the backdrop close it).
+- GET /settings/purge/preview answers the exact counts ahead of the confirm: mode=market for one market key, mode=retention for the current window.
 
 ## Where data lives
 
 Everything runtime lives in the data directory next to the server sources (one folder, git ignored):
 
-- exchange.sqlite: the SQLite database (three additive migrations so far: 001_init, 002_unknown_item_hardening, 003_listing_distributions; a backup copy is written into backups/ before any future migration runs).
+- exchange.sqlite: the SQLite database (five additive migrations so far: 001_init (core schema), 002_unknown_item_hardening (the negative item cache and pseudo entity kinds), 003_listing_distributions (the depth buckets), 004_retention_time_index (a fetched time index for retention and scope reads), 005_region_keyed_rows (a region column on snapshot and distribution rows, backfilled from the pull log); a backup copy is written into backups/ before any migration runs).
 - settings.json: the settings page values and the per-region memory of the working route form for the house index endpoint (the route family flipped between an /index suffix form and a trailing slash form; the app probes both and remembers the winner).
 - credentials.json: the stored Blizzard API client pair (app managed, atomic writes, never displayed).
 - logs/app.log: timestamped server and poller lines.
@@ -71,6 +91,8 @@ The (ruleset, faction) to house id mapping, documented once, grounded in the res
 
 Flagged honestly: the Hardcore houses never appear in the ruleset index, so their "Hardcore" label rests on the decode, not on the index itself. Unknown house ids read "Unmapped source" until the map learns them.
 
+Region-keyed rows (the 2026-12-20 multi-region proof): Forever shares ONE house id band across regions (the eu probe listed the same 15 ids as us), so a snapshot row's (house, time, item) alone cannot tell a US house 111 row from an EU house 111 row. Migration 005 added a region column to the snapshot and distribution rows (backfilled from the pull log the row came from), and every read keys (region, house) pairs, so two regions can never collide on the same house id.
+
 ## Why some labels read Unknown (id N)
 
 The market table never hides items: every snapshot item renders, and labels fill in as metadata lands. An "Unknown (id N)" row means one of:
@@ -86,9 +108,9 @@ The classification is cheap to rerun (one function over the store) and every pul
 
 One spacing scale drives the whole stylesheet as CSS custom properties: --space-1 4px, --space-2 8px, --space-3 12px, --space-4 16px, --space-5 24px, --space-6 32px. Every padding, margin, gap, and page gutter rides it (page gutters 24 to 32px desktop, 16px mobile; cards 16 or 24px; table rows about 8 to 12px vertical). Documented exceptions stay literal on purpose: 1px hairline borders, chart rendering pixels (chart heights, trend glyph borders), touch-target sizes (44px/46px/22px), and container max-widths.
 
-## Planned (phase 2): settings timezone selector
+## Display timezone
 
-All displayed timestamps render in Eastern Time today (storage stays UTC; the formatter's single constant is America/New_York). The phase 2 Settings v2 adds a selector with this intended IANA list: America/New_York (default), America/Chicago, America/Denver, America/Los_Angeles, Europe/London, Europe/Paris, UTC. It will store `displayTimezone` in data/settings.json and apply on refresh.
+displayTimezone decides where timestamps render: America/New_York (the default), America/Chicago, America/Denver, America/Los_Angeles, Europe/London, Europe/Paris, or UTC, one exactly. It applies on save (the next page render uses it; nothing restarts). Storage stays UTC everywhere; only the presentation layer converts. The status tiles, table timestamps, and the chart readout all follow the chosen zone.
 
 ## Always-on scheduled task (Windows)
 
@@ -116,13 +138,13 @@ The app idempotently tolerates the task firing while it already runs: the start 
 
 ## Status page (observability)
 
-The status page is read-only observability, auto-refreshing about every 15 seconds (a Refresh now button forces an immediate reload; no popups anywhere).
+The status page is read-only observability. The page script (public/js/status-poll.js) fetch-polls /status every 15 seconds (no meta refresh): it re-reads the server rendered page, holds the scroll position, pauses while the tab is hidden, and the Refresh now button forces an immediate poll (no popups anywhere).
 
-- Insight tiles: total snapshots stored, database file size, naming coverage (percent plus the named-of-known breakdown), oldest and newest snapshot ages (Eastern Time), and a purge preview (rows older than a 7 day horizon: informational only, nothing purges in phase 1).
-- Queue cards: one for the house pull queue and one for the item name catch-up queue. Each shows state (running, paused, idle, or backoff), queue depth, in-flight count, completed-since-server-start, error and 429 counts, the last action timestamp in Eastern Time, and a short plain-language line (for example: "pulling US | PvP | Alliance", or "catch-up at 2,830 named of 6,440 known ids, 4 in flight").
-- Source table: every tracked source as a three-coordinate row labeled "US | PvP | Alliance" style (region included even in the single-region phase; house ids never appear). Columns: last pull time (Eastern, with a helpful relative form), last result, entries count, snapshot age, and the next scheduled pull. Region, ruleset, and faction selects filter the rows client side.
+- Insight tiles: total snapshots stored, database file size, naming coverage (percent plus the named-of-known breakdown), oldest and newest snapshot ages (display timezone), and the retention tile (rows older than the configured retention window: the same window the sweeps and purge apply).
+- Queue cards: one for the house pull queue and one for the item name catch-up queue. Each shows state (running, paused, idle, or backoff), queue depth, in-flight count, completed-since-server-start, error and 429 counts, the last action timestamp in the display timezone, and a short plain-language line (for example: "pulling US | PvP | Alliance", or "catch-up at 2,830 named of 6,440 known ids, 4 in flight").
+- Source table: every tracked source as a three-coordinate row labeled "US | PvP | Alliance" style (region included even in the single-region phase; house ids never appear). Columns: last pull time (display timezone, with a helpful relative form), last result, entries count, snapshot age, and the next scheduled pull. Region, ruleset, and faction selects filter the rows client side.
 - Sweep progress: sources pulled versus scheduled plus the next scheduled source with its time.
-- Recent events: the last about 30 significant events since this server start (pulls with source, entries, and payload size; 401 and 429 with backoff notes; queue pause and resume; discovery and class sync results). Times in Eastern Time.
+- Recent events: the last about 30 significant events since this server start (pulls with source, entries, and payload size; 401 and 429 with backoff notes; queue pause and resume; discovery and class sync results). Times render in the display timezone.
 
 ## Category tree (sidebar)
 
@@ -133,14 +155,26 @@ The sidebar is an expandable tree built ONLY from Blizzard's synced item class a
 - Counts: class and subclass counts come from the same coverage source (the synced items rows); unknown-name rendering follows the Unknown (id N) law in every level.
 - Classes without subclasses render exactly as today: direct links with no disclosure control.
 
+## Views and watching (one market at a time)
+
+The site shows exactly one market at a time. The header view selector carries EXACTLY ONE OPTION PER ENABLED MARKET, labeled "US - Normal - Alliance" style (spaced hyphens). There is no combined or all-markets view anywhere in the app, and source=all is simply an invalid value.
+
+- First visit: with no stored choice and no source parameter, the page opens US - Normal - Alliance when that market is enabled and has rows; otherwise the first enabled market that has rows. A stored explicit choice always wins. A stale stored value (a market that is no longer enabled, or an old combined-view token) resets once, quietly: the stale choice is dropped and the page falls back to the default, no error, no loop.
+- The source= query parameter is the single per-request truth: canonical form us|2|horde (colon separated input normalizes to pipes). An unknown or not-enabled market answers a styled invalid-source page; the JSON API answers 400 with a reason.
+- A market with zero snapshot rows renders a friendly "collecting data" note (with the first pull time once known) instead of empty table silence.
+- Watchlist: star items wherever a row shows its star; the list lives in localStorage (key azx-watchlist, capped at 500 ids) and persists across pages. The /favorites page renders starred items for the current view, and links carry the ids (?ids=25,1608) so a shared or bookmarked list just works.
+- Top movers: the home page carries a movers panel (biggest gainers and biggest losers) over the active view's change window, scoped exactly like the browse table.
+- Item chart: the terminal sends the active market on its series and depth requests (the URL's source parameter), and the caption above the chart names the active market ("US - Normal - Alliance only: this market").
+- Status page refresh: see the status section below for the fetch-poll mechanism.
+
 ## What the numbers mean
 
 - min: the lowest observed buyout of the item's listings in that house dump.
 - normal: the median of the per-auction buyout values (average of the two middle values on an even count). With fewer than 10 listings, normal falls back to a 10 percent trimmed mean, because a tiny listing set makes a median unstable. The cutoff is one named constant in the price module (MIN_LISTINGS_FOR_MEDIAN).
 - max: the highest observed buyout. It includes junk listings (single wildly overpriced entries), so it reads high on illiquid items.
 - Prices are per unit copper; listings with no buyout (bid-only entries) are skipped entirely, in price computation and in quantity totals.
-- Change column (home table): percent change of the normal series between the latest two snapshots of the item (any house in the region), shown with a small up or down trend marker.
-- Sorting and paging (home table): sorting is server side by the chosen key (trend change latest first by default, name, min, normal), always bounded to the first 500 rows of the result. The search box filters by name client side.
+- Change columns (home and favorites tables, and the movers ranks): the window change compares the normal price across the change window, set on the settings page by the "Change based on" control (changeWindowHours: last 12 hours by default, last 24 hours the other allowed value; when no snapshot sits at the window edge, the oldest snapshot inside the window anchors the comparison), and the 7 day column applies the same law across 7 days. Both render with a small up or down trend marker.
+- Sorting and paging (home and favorites tables): sorting is server side by the chosen key (trend change largest first by default, smallest first, name, min, normal), always bounded to the first 500 rows of the result. The search box filters by name client side.
 
 ## Chart terminal: candle math law and depth view
 
@@ -149,7 +183,7 @@ The item page terminal (candles by default) assembles candles from the per-pull 
 - Intervals: 24H = exactly 24 one-hour candles (gap filled so the count is always 24, leading hours rendered flat at the first known price), 7D = exactly 7 daily candles, 30D = exactly 30 daily candles, ALL = daily buckets when the total span is 45 days or less and 7-day weekly buckets beyond it (no gap filling).
 - Per bucket: close = the LAST snapshot's normal price (falling back to that snapshot's min when normal is unknown); open = the FIRST snapshot's normal on multi-snapshot buckets (a single-snapshot bucket opens from the previous bucket's close for chart continuity); high = the bucket's max of maxes; low = the bucket's min of mins (both clamped to cover the body). Single-snapshot buckets: the wick spans that snapshot's min..max and the body spans the continuity open..close. Gap buckets render flat with zero volume.
 - Volume pane: the summed listed quantity of the bucket's snapshots, tinted by candle direction, sitting in its own pane below the price (with an overlay fallback on older builds).
-- Readout: the crosshair shows OHLC, the time in Eastern Time, and the percent change versus the previous close; a dashed last-price line with an axis label sits at the newest close.
+- Readout: the crosshair shows OHLC, the time in the display timezone, and the percent change versus the previous close; a dashed last-price line with an axis label sits at the newest close.
 - Interval chips and series toggles persist per user in localStorage (keys azx-terminal-interval, azx-terminal-overlays, azx-terminal-depth).
 
 Listing depth (the DEPTH toggle): a listings depth view, NOT a bid/ask order book: Blizzard serves no order book, so the poller computes a compact price distribution at snapshot time: about 16 equal-listing-count (quantile) buckets across the item's buyout range with quantities, stored additively per snapshot (listing_distributions). The view splits at the newest normal price and draws two cumulative curves (listed quantity below rising toward the split, quantity above falling away), with the split price labeled in gold format. Honest notes rendered with the view: buckets exist only for snapshots captured after depth capture landed, older snapshots show the empty state, the raw dump is never re-fetched for a view, and deep junk tails are truncated on display beyond about 50 times the split price (storage keeps everything).
@@ -168,3 +202,24 @@ The site's skin rides one root token sheet: four-tier glass surfaces (--ax-surfa
 - Port busy on start: the start script detects a stranger's listener and exits loudly with instructions. Stop the other program or change the port on the settings page (restart to apply), then start again.
 - Scheduled task starts but the site stays down: run `start.cmd` by hand to see the message; the task only runs the same script with the silent flag. Check the task's last run result in the Task Scheduler, and the data directory log (logs/app.log) for the server side.
 - Logs: see the data directory (logs/app.log) for every poll, discovery, class sync, credential change, and state change line. Values of credentials and tokens never appear in the log.
+
+## Release workflow
+
+Every push to the main branch releases. `.github/workflows/release.yml` checks the repository out with full history and tags and runs `node scripts/release.js`, which computes the version from the conventional commit subjects since the newest `v*` tag, tags the head commit, publishes a GitHub Release, and records the version in package.json through its own `chore(release): vX.Y.Z [skip ci]` commit (authored by github-actions[bot]). The contributor facing rules and the mapping table live in AGENTS.md (Versioning and releases); the mapping again, for quick reference:
+
+| Commit subject form | Bump |
+| --- | --- |
+| `feat:` or `feat(scope):` | minor |
+| `fix:`, `docs:`, `chore:`, `refactor:`, `test:`, `ci:`, `perf:`, `style:`, `build:` | patch |
+| `!` before the colon, or a body line starting with `BREAKING CHANGE:` | major |
+| any unrecognized prefix | patch |
+
+The strongest bump wins. With no `v*` tag in the history, the release is the 1.0.0 baseline and its notes cover the full history.
+
+Why releases cannot recurse (three layers):
+
+1. The workflow triggers on pushes to the main branch only. The release tag is a tag push, so it starts nothing.
+2. The version bump commit carries the `[skip ci]` marker, which the runner skips natively, so the push of that commit runs no workflow.
+3. The script excludes `chore(release): vX.Y.Z [skip ci]` administrative commits from its bump analysis, so a run that sees only those counts as zero new commits and exits cleanly without publishing anything.
+
+Where releases appear: the Releases tab of the repository, each with grouped notes (Features, Fixes, Docs, Other) and a compare link for the full changelog. Tags are owned by the automation: never move or rewrite one, and never create `v*` tags manually.

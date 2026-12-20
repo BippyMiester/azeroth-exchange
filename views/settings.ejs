@@ -12,11 +12,11 @@
 <% } %>
 <% if (saved) { %>
   <div class="notice notice-ok" role="status" aria-live="polite">
-    <strong>Settings saved.</strong> The values below are live (except the port, which applies on the next server start).
+    <strong>Settings saved.</strong> The values below are live (except the port, which applies on the next server start). Download plan: <%= matrix.enabledCount %> market<%= matrix.enabledCount === 1 ? '' : 's' %> on plan<%= matrix.enabledCount === 0 ? '. The plan is empty, so nothing is polled until markets are enabled.' : '.' %>
   </div>
 <% } %>
 
-<form class="settings-form" method="post" action="/settings">
+<form class="settings-form" method="post" action="/settings" id="settings-main-form">
   <fieldset class="panel">
     <legend><h2 class="panel-title">Polling</h2></legend>
     <div class="field-row">
@@ -24,7 +24,7 @@
         <input id="pollEnabled" type="checkbox" name="pollEnabled" <%= settings.pollEnabled ? 'checked' : '' %>>
         <span class="toggle-text">
           <span class="toggle-title">Polling enabled</span>
-          <span class="toggle-note">The poller pulls each discovered auction house once per interval. Requires API credentials below.</span>
+          <span class="toggle-note">The poller pulls each enabled market of the download matrix once per interval. Requires API credentials below.</span>
         </span>
       </label>
     </div>
@@ -39,7 +39,7 @@
     </div>
     <div class="field-row">
       <span class="field-label">Region</span>
-      <div class="field-note" id="region-note">Only us is selectable in this phase: eu, kr, and tw stay listed but disabled until the owner flips them on later.</div>
+      <div class="field-note" id="region-note">Only us is selectable in this phase: eu, kr, and tw stay listed but disabled until the owner flips them on later. The download matrix below still spans all four regions independently.</div>
       <div class="region-row" aria-describedby="region-note">
         <% regionOptions.forEach(function (o) { %>
           <label class="region-chip">
@@ -49,6 +49,44 @@
         <% }) %>
       </div>
     </div>
+  </fieldset>
+
+  <fieldset class="panel">
+    <legend><h2 class="panel-title">Download matrix</h2></legend>
+    <p class="field-note">Checked = polled and stored. Unchecked markets stop being polled; their stored rows stay until retention removes them.</p>
+    <input type="hidden" name="marketsSubmitted" value="1">
+    <input type="hidden" name="marketsJson" id="matrix-state" data-matrix-state value='<%= matrix.stateJson %>'>
+    <% matrix.groups.forEach(function (group) { %>
+      <div class="matrix-region">
+        <table class="matrix-table" aria-label="Download matrix: <%= group.label %>">
+          <thead>
+            <tr>
+              <th scope="col" class="matrix-faction-head"><%= group.codeUpper %></th>
+              <% matrix.colHeads.forEach(function (h) { %>
+                <th scope="col" class="matrix-col-head"><%= h %></th>
+              <% }) %>
+            </tr>
+          </thead>
+          <tbody>
+            <% group.rows.forEach(function (row) { %>
+              <tr>
+                <th scope="row" class="matrix-faction-cell"><%= row.factionLabel %></th>
+                <% row.cells.forEach(function (cell) { %>
+                  <td class="matrix-cell">
+                    <label class="market-chip<%= cell.enabled ? ' is-on' : '' %>">
+                      <input type="checkbox" class="market-check" data-market-key="<%= cell.key %>" aria-label="<%= cell.ariaText %>" title="<%= cell.ariaText %>" <%= cell.enabled ? 'checked' : '' %>>
+                      <span class="market-chip-box" aria-hidden="true"></span>
+                      <span class="sr-only-text"><%= cell.ariaText %></span>
+                    </label>
+                  </td>
+                <% }) %>
+              </tr>
+            <% }) %>
+          </tbody>
+        </table>
+      </div>
+    <% }) %>
+    <p class="field-note" id="matrix-plan-note" aria-live="polite">Plan: <%= matrix.enabledCount %> market(s) on plan.</p>
   </fieldset>
 
   <fieldset class="panel">
@@ -67,8 +105,75 @@
         </span>
       </label>
     </div>
+    <div class="field-row">
+      <label class="field-label" for="displayTimezone">Display timezone</label>
+      <select id="displayTimezone" name="displayTimezone" class="field-select">
+        <% timezoneOptions.forEach(function (tz) { %>
+          <option value="<%= tz.value %>" <%= tz.selected ? 'selected' : '' %>><%= tz.value %> (<%= tz.shortLabel %>)</option>
+        <% }) %>
+      </select>
+      <p class="field-note">Applies on save: timestamps across the app render in this zone (storage stays UTC), and the page refresh shows the new zone.</p>
+    </div>
+    <div class="field-row">
+      <label class="field-label" for="changeWindowHours">Change based on</label>
+      <select id="changeWindowHours" name="changeWindowHours" class="field-select">
+        <% changeWindowOptions.forEach(function (w) { %>
+          <option value="<%= w.value %>" <%= w.selected ? 'selected' : '' %>>last <%= w.value %> hours<%= w.value === 12 ? ' (default)' : '' %></option>
+        <% }) %>
+      </select>
+      <p class="field-note">Applies on save: the trend columns, the movers captions, and the favorites change header compare across this window (12 hours by default, 24 the other allowed value).</p>
+    </div>
+    <div class="field-row">
+      <label class="field-label" for="retention-preset">Purge data older than</label>
+      <div class="retention-controls">
+        <select id="retention-preset" name="retentionPreset" class="field-select" data-retention-preset>
+          <option value="30" <%= retention.preset === '30' ? 'selected' : '' %>>30 days (default)</option>
+          <option value="never" <%= retention.never ? 'selected' : '' %>>never</option>
+          <option value="custom" <%= !retention.never && retention.preset !== '30' ? 'selected' : '' %>>custom</option>
+        </select>
+        <input id="retention-custom" class="field-input retention-custom" type="number" name="retentionCustomDays"
+          min="<%= retention.bounds.min %>" max="<%= retention.bounds.max %>" step="1" inputmode="numeric"
+          value="<%= retention.customDays %>"
+          <%= retention.preset === 'custom' ? '' : 'hidden' %>
+          <%= retention.preset === 'custom' ? 'required' : '' %>
+          aria-label="Custom retention days, 1 to 365">
+        <input type="hidden" name="retentionDays" id="retention-days" data-retention-sync value="<%= settings.retentionDays %>">
+        <button type="button" class="btn btn-danger" id="purge-now-open" data-purge-now-open>Purge now</button>
+      </div>
+      <p class="field-note" id="retention-note">A sweep runs after each pull cycle and on each save: it removes snapshot rows older than the window, their depth distributions, and matching pull log entries. Never stops the sweeps. Purge now applies the saved window immediately.</p>
+      <noscript><p class="field-note">The custom range saves with scripts on; 30 days and never save without them.</p></noscript>
+    </div>
   </fieldset>
+</form>
 
+<section class="panel" aria-label="Data management">
+  <h2 class="panel-title">Data management</h2>
+  <div class="tiles-row">
+    <div class="tile"><span class="tile-num"><%= dataSize.snapshotsText %></span><span class="tile-label">Snapshots stored</span></div>
+    <div class="tile"><span class="tile-num"><%= dataSize.dbSizeText %></span><span class="tile-label">Database size</span></div>
+  </div>
+  <p class="field-note">Per-market purge deletes exactly that market's snapshot rows, their depth distributions, and its pull log entries. Other markets are never touched. The action always asks first; nothing deletes without the explicit confirm in the dialog.</p>
+  <ul class="purge-rows">
+    <% sourceRows.forEach(function (r) { %>
+      <li class="purge-row" data-market-key="<%= r.key %>" data-snapshot-rows="<%= r.snapshotRows %>">
+        <div class="purge-row-main">
+          <span class="purge-label"><%= r.label %></span>
+          <span class="purge-facts">
+            <% if (r.collecting) { %>
+              0 snapshot rows, collecting data since <%= r.historyStartText ? r.historyStartText : 'the next pull' %>
+            <% } else { %>
+              <%= r.snapshotRowsText %> snapshot rows, first snapshot <%= r.firstSnapshotText %>
+            <% } %>
+          </span>
+        </div>
+        <button type="button" class="btn btn-danger purge-open" data-purge-market="<%= r.key %>" data-market-label="<%= r.label %>" <%= r.resolved ? '' : 'disabled title="This market is still being discovered"' %>>Purge data</button>
+      </li>
+    <% }) %>
+  </ul>
+  <div id="purge-result" class="notice" role="status" aria-live="polite" hidden></div>
+</section>
+
+<form class="settings-form" method="post" action="/settings/credentials" autocomplete="off">
   <fieldset class="panel">
     <legend><h2 class="panel-title">Blizzard API credentials</h2></legend>
     <div class="cred-status <%= creds.configured ? 'cred-ok' : 'cred-missing' %>">
@@ -87,31 +192,45 @@
       <p class="field-note">No pair is active yet. Run the <a href="/setup">setup wizard</a> to enter one with step by step portal instructions, or complete the replacement form below. The poller starts on its own as soon as a working pair exists.</p>
     <% } %>
 
-    <form method="post" action="/settings/credentials" autocomplete="off" class="cred-form">
-      <div class="field-row">
-        <label class="field-label" for="credClientId">Client ID (leave empty to keep the stored one)</label>
-        <input id="credClientId" class="field-input field-input-wide" type="text" name="credClientId" autocomplete="off" spellcheck="false">
-      </div>
-      <div class="field-row">
-        <label class="field-label" for="credClientSecret">Client Secret (leave empty to keep the stored one)</label>
-        <input id="credClientSecret" class="field-input field-input-wide" type="password" name="credClientSecret" autocomplete="new-password" spellcheck="false">
-      </div>
-      <input type="hidden" id="cred-tested-flag" name="credTested" value="">
-      <div class="form-actions form-actions-inline">
-        <button type="button" class="btn" data-cred-test data-action="/settings/credentials/test" data-fields="credClientId,credClientSecret">Test connection</button>
-        <button type="submit" class="btn btn-primary">Save credentials</button>
-      </div>
-      <div id="cred-test-result" class="notice" role="status" aria-live="polite" hidden></div>
-    </form>
+    <div class="field-row">
+      <label class="field-label" for="credClientId">Client ID (leave empty to keep the stored one)</label>
+      <input id="credClientId" class="field-input field-input-wide" type="text" name="credClientId" autocomplete="off" spellcheck="false">
+    </div>
+    <div class="field-row">
+      <label class="field-label" for="credClientSecret">Client Secret (leave empty to keep the stored one)</label>
+      <input id="credClientSecret" class="field-input field-input-wide" type="password" name="credClientSecret" autocomplete="new-password" spellcheck="false">
+    </div>
+    <input type="hidden" id="cred-tested-flag" name="credTested" value="">
+    <div class="form-actions form-actions-inline">
+      <button type="button" class="btn" data-cred-test data-action="/settings/credentials/test" data-fields="credClientId,credClientSecret">Test connection</button>
+      <button type="submit" class="btn btn-primary">Save credentials</button>
+    </div>
+    <div id="cred-test-result" class="notice" role="status" aria-live="polite" hidden></div>
 
     <p class="field-note">The poller resumes automatically when a working pair becomes available; it never resumes a toggle you paused yourself on purpose. For future automation, these environment names still work and override the stored file:</p>
     <ul class="env-list">
       <% creds.envNames.forEach(function (name) { %><li><code><%= name %></code></li><% }) %>
     </ul>
   </fieldset>
-
-  <div class="form-actions">
-    <button type="submit" class="btn btn-primary">Save settings</button>
-  </div>
 </form>
+
+<div class="form-actions">
+  <button type="submit" class="btn btn-primary" form="settings-main-form">Save settings</button>
+</div>
+
+<div class="overlay" id="confirm-overlay" hidden>
+  <div class="overlay-backdrop" data-overlay-close></div>
+  <div class="overlay-panel" role="dialog" aria-modal="true" aria-labelledby="overlay-title" aria-describedby="overlay-text">
+    <h2 class="panel-title" id="overlay-title">Confirm delete</h2>
+    <p class="overlay-text" id="overlay-text">Preparing the confirmation.</p>
+    <div class="overlay-actions">
+      <button type="button" class="btn" id="overlay-cancel" data-overlay-close>Cancel</button>
+      <button type="button" class="btn btn-danger" id="overlay-confirm">Confirm delete</button>
+    </div>
+  </div>
+</div>
+
+<script src="/js/setup-flow.js" defer></script>
+<script src="/js/settings-matrix.js" defer></script>
+<script src="/js/settings-purge.js" defer></script>
 <%- include('partials/footer') %>

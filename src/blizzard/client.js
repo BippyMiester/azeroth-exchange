@@ -87,7 +87,11 @@ function createClient({ db, settingsStore, credentialsStore, log }) {
   }
 
   // Token cache: one row (id = 1) in token_cache. Refresh when expired or forced; the
-  // lifetime is about a day, so the hourly poll cycle checks expiry each pull.
+  // lifetime is about a day, so poll cycles check expiry each pull. The app token is
+  // minted by the developer app and is not region bound: the SAME token is presented
+  // against every region host with that region's namespace, so the cached row is reused
+  // across regions (the row's region column records where the token was minted, for
+  // observability only).
   async function getToken(force) {
     const creds = credentialsStore.resolve();
     if (!creds) throw new NotConfiguredError();
@@ -96,7 +100,7 @@ function createClient({ db, settingsStore, credentialsStore, log }) {
 
     if (!force) {
       const row = db.prepare('SELECT * FROM token_cache WHERE id = 1').get();
-      if (row && row.access_token && Number(row.expires_at) > now + TOKEN_MARGIN_SECONDS && row.region === reg) {
+      if (row && row.access_token && Number(row.expires_at) > now + TOKEN_MARGIN_SECONDS) {
         return row.access_token;
       }
     }
@@ -156,10 +160,12 @@ function createClient({ db, settingsStore, credentialsStore, log }) {
     return token;
   }
 
-  // ONE fetch helper for every API request.
+  // ONE fetch helper for every API request. opts.region overrides the namespace and
+  // host region (a market of another enabled region is pulled against its own regional
+  // endpoints); without it the configured region applies.
   async function apiFetch(path, opts = {}) {
     const kind = opts.namespaceKind === 'static' ? 'static' : 'dynamic';
-    const reg = region();
+    const reg = typeof opts.region === 'string' && REGION_HOSTS[opts.region] ? opts.region : region();
     const host = REGION_HOSTS[reg];
     const url = `https://${host}${path}?namespace=${namespaceFor(kind, reg)}&locale=en_US`;
     const startedAt = Date.now();
@@ -239,8 +245,8 @@ function createClient({ db, settingsStore, credentialsStore, log }) {
   // Route form memory: the house index collection lives at /auctions/index or /auctions/
   // depending on the era; the working form per region is persisted in settings.json.
   // Bare /auctions (no index, no slash) is never called (documented 404).
-  async function resolveRouteForm(rulesetId) {
-    const reg = region();
+  async function resolveRouteForm(rulesetId, regOverride) {
+    const reg = typeof regOverride === 'string' && REGION_HOSTS[regOverride] ? regOverride : region();
     const settingsNow = settingsStore.get();
     const remembered = settingsNow.routeForms && (settingsNow.routeForms[reg] === 'index' || settingsNow.routeForms[reg] === 'slash')
       ? settingsNow.routeForms[reg]
@@ -250,7 +256,7 @@ function createClient({ db, settingsStore, credentialsStore, log }) {
 
     for (const form of order) {
       const path = form === 'index' ? `${base}/index` : `${base}/`;
-      const res = await apiFetch(path);
+      const res = await apiFetch(path, { region: reg });
       if (res.status === 200) {
         if (remembered !== form) settingsStore.save({ routeForm: { region: reg, form } });
         return { form, res };
@@ -265,9 +271,11 @@ function createClient({ db, settingsStore, credentialsStore, log }) {
     return { form: null, res: null };
   }
 
-  // House index discovery per configured ruleset; returns unique house ids (sorted).
-  async function discoverHouses() {
-    const reg = region();
+  // House index discovery per region; returns the unique house ids (sorted). With no
+  // region argument the configured region applies. Every discovered id lands in the
+  // houses table keyed (house_id, region).
+  async function discoverHouses(regOverride) {
+    const reg = typeof regOverride === 'string' && REGION_HOSTS[regOverride] ? regOverride : region();
     const uniqueHouses = new Set();
     const perRuleset = {};
     const startedAt = nowSec();
@@ -275,7 +283,7 @@ function createClient({ db, settingsStore, credentialsStore, log }) {
     for (const rulesetId of RULESET_IDS) {
       const callStart = nowSec();
       try {
-        const { form, res } = await resolveRouteForm(rulesetId);
+        const { form, res } = await resolveRouteForm(rulesetId, reg);
         if (!res || res.status !== 200 || !form) {
           if (log) log('warn', `blizzard: house index discovery for ruleset ${rulesetId} failed (status ${res ? res.status : 'no response'})`);
           db.prepare(`
@@ -318,6 +326,53 @@ function createClient({ db, settingsStore, credentialsStore, log }) {
     return Array.from(uniqueHouses).sort((a, b) => a - b);
   }
 
+  // One region's ruleset index: the per-region discovery a newly enabled market in a
+  // NEW region runs first. Fetches that region's own index for the given ruleset
+  // (reusing the route-form memory), lists the house ids, upserts them into the houses
+  // table for that region, logs one discovery pull_log row, and returns the id list.
+  // The caller derives the (ruleset, faction) to id mapping from this id set.
+  async function fetchRulesetIndex(reg, rulesetId) {
+    const callStart = nowSec();
+    try {
+      const { form, res } = await resolveRouteForm(rulesetId, reg);
+      if (!res || res.status !== 200 || !form) {
+        if (log) log('warn', `blizzard: region ${reg} ruleset ${rulesetId} house index unavailable (status ${res ? res.status : 'no response'})`);
+        db.prepare(`
+          INSERT INTO pull_log (house_id, region, pull_kind, started_at, finished_at, http_status, entries, route_form, notes)
+          VALUES (NULL, ?, 'discovery', ?, ?, ?, 0, ?, ?)
+        `).run(reg, callStart, nowSec(), res ? res.status : null, form || null, `region ${reg} ruleset ${rulesetId} index unavailable`);
+        return { ok: false, ids: [], status: res ? res.status : null };
+      }
+      const body = await parseJson(res, `region ${reg} ruleset ${rulesetId} house index`);
+      const entries = Array.isArray(body && body.auctions)
+        ? body.auctions
+        : Array.isArray(body && body.houses)
+          ? body.houses
+          : Array.isArray(body) ? body : [];
+      const ids = [];
+      for (const entry of entries) {
+        if (entry && Number.isInteger(entry.id)) ids.push(entry.id);
+      }
+      const seenAt = nowSec();
+      for (const houseId of ids) mergeHouseRuleset(houseId, rulesetId, reg, seenAt);
+      if (log) log('info', `blizzard: region ${reg} ruleset ${rulesetId} index listed ${ids.length} house(s) via ${form} form`);
+      db.prepare(`
+        INSERT INTO pull_log (house_id, region, pull_kind, started_at, finished_at, http_status, bytes, entries, route_form, notes)
+        VALUES (NULL, ?, 'discovery', ?, ?, ?, ?, ?, ?, ?)
+      `).run(reg, callStart, nowSec(), res.status, res.bytes, ids.length, form, `region ${reg} ruleset ${rulesetId} house index`);
+      return { ok: true, ids, form };
+    } catch (err) {
+      const status = err && err.status ? err.status : null;
+      if (err instanceof NotConfiguredError) throw err;
+      if (log) log('warn', `blizzard: region ${reg} ruleset ${rulesetId} index errored (status ${status || 'none'}, ${err.name || 'error'})`);
+      db.prepare(`
+        INSERT INTO pull_log (house_id, region, pull_kind, started_at, finished_at, http_status, entries, notes)
+        VALUES (NULL, ?, 'discovery', ?, ?, ?, 0, ?)
+      `).run(reg, callStart, nowSec(), status, `region ${reg} ruleset ${rulesetId} errored: ${err.name}`);
+      return { ok: false, ids: [], status };
+    }
+  }
+
   function mergeHouseRuleset(houseId, rulesetId, reg, seenAt) {
     const existing = db.prepare('SELECT ruleset_ids FROM houses WHERE house_id = ? AND region = ?').get(houseId, reg);
     let ids = [];
@@ -342,13 +397,15 @@ function createClient({ db, settingsStore, credentialsStore, log }) {
   }
 
   // One house dump pull. Uses If-Modified-Since when a prior Last-Modified was seen for
-  // this exact endpoint; 304 means a no-op pull (zero entries).
-  async function pullHouse(houseId) {
-    const reg = region();
+  // this exact endpoint; 304 means a no-op pull (zero entries). The region argument
+  // routes the request at that region's host and namespace; without it the configured
+  // region applies.
+  async function pullHouse(houseId, regOverride) {
+    const reg = typeof regOverride === 'string' && REGION_HOSTS[regOverride] ? regOverride : region();
     const row = db.prepare('SELECT * FROM houses WHERE house_id = ? AND region = ?').get(houseId, reg);
     const rulesetForUrl = row && Number.isInteger(row.primary_ruleset_id) ? row.primary_ruleset_id : RULESET_IDS[0];
     const path = `/data/wow/ruleset/${rulesetForUrl}/auctions/${houseId}`;
-    const headers = row && row.last_modified_header ? { ifModifiedSince: row.last_modified_header } : {};
+    const headers = row && row.last_modified_header ? { ifModifiedSince: row.last_modified_header, region: reg } : { region: reg };
     const startedAt = nowSec();
     try {
       const res = await apiFetch(path, { timeoutMs: REQUEST_TIMEOUT_MS, ...headers });
@@ -704,6 +761,7 @@ function createClient({ db, settingsStore, credentialsStore, log }) {
     apiFetch,
     resolveRouteForm,
     discoverHouses,
+    fetchRulesetIndex,
     pullHouse,
     syncItemClasses,
     fetchItemMetadata,

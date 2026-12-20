@@ -50,6 +50,82 @@
     if (status) status.textContent = text;
   }
 
+  // The scope caption line: the series response carries the market caption (one market
+  // at a time); update it whenever the response names a market.
+  function renderScopeCaption(data) {
+    var caption = document.getElementById('term-caption');
+    if (!caption) return;
+    var scope = data && data.scope ? data.scope : null;
+    if (scope && scope.caption) {
+      caption.hidden = false;
+      caption.textContent = scope.caption;
+    }
+  }
+
+  // The collecting-state copy for a market scope with zero snapshots: the page context
+  // carries the active source's facts (history start from its first pull).
+  function activeSourceFact() {
+    var raw = el.getAttribute('data-active-source');
+    if (!raw) return null;
+    try {
+      return JSON.parse(raw);
+    } catch (err) {
+      return null;
+    }
+  }
+
+  function renderEmptyState(scope) {
+    if (!emptyPanel) return;
+    var fact = activeSourceFact();
+    var title = document.getElementById('chart-empty-title');
+    var body = document.getElementById('chart-empty-text');
+    if (scope && scope.kind === 'market' && fact) {
+      var when = null;
+      if (fact.firstSnapshotAtSec) when = estTime(fact.firstSnapshotAtSec);
+      else if (fact.historyStartAtSec) when = estTime(fact.historyStartAtSec);
+      if (title) title.textContent = 'No data for ' + fact.label + ' yet';
+      if (body) {
+        body.textContent = when
+          ? 'This market has an empty history at this item: collecting data since ' + when
+              + ' (the item may exist only in the other enabled markets).'
+          : 'This market has an empty history at this item: it starts collecting as soon as its next pull lands.';
+      }
+      return;
+    }
+    if (title) title.textContent = 'No price points in this timeframe';
+    if (body) body.textContent = 'This item has snapshots, but none fall inside the selected timeframe. Try a longer one.';
+  }
+
+  // The per-request source: the URL's source parameter is the single truth; when it is
+  // absent the page context already names the server-resolved default market, so the
+  // chart follows EXACTLY the market the page rendered (the owner order: one market at
+  // a time; storage alone never picks the market for a page view).
+  function activeSourceParam() {
+    try {
+      var params = new URLSearchParams(window.location.search);
+      var src = params.get('source');
+      if (src) return String(src).trim().toLowerCase().replace(/:/g, '|');
+    } catch (err) { /* URL parsing unavailable */ }
+    return '';
+  }
+
+  function scopedUrl(path) {
+    var src = activeSourceParam();
+    if (!src) {
+      // The page context's own market (the server-resolved default or explicit scope).
+      try {
+        var fact = JSON.parse(el.getAttribute('data-active-source') || 'null');
+        if (fact && fact.key) src = fact.key;
+      } catch (err) { /* malformed context attribute: the API answers its default */ }
+    }
+    if (!src) return path;
+    return path + (path.indexOf('?') !== -1 ? '&' : '?') + 'source=' + encodeURIComponent(src);
+  }
+
+  // The display timezone the page rendered under (storage stays UTC; the label comes
+  // from the settings displayTimezone).
+  var displayTz = (el.getAttribute('data-display-tz') || '').trim() || 'America/New_York';
+
   function copper(price) {
     if (!Number.isFinite(Number(price))) return '-';
     var v = Math.round(Number(price));
@@ -67,7 +143,7 @@
     if (!Number.isFinite(Number(unixSeconds))) return '-';
     try {
       return new Intl.DateTimeFormat('en-US', {
-        timeZone: 'America/New_York',
+        timeZone: displayTz,
         month: 'short',
         day: '2-digit',
         hour: '2-digit',
@@ -197,7 +273,7 @@
 
   function loadCandles() {
     setStatus('Loading: ' + state.tf + ' interval');
-    fetch('/api/item/' + itemId + '/series?tf=' + encodeURIComponent(state.tf), {
+    fetch(scopedUrl('/api/item/' + itemId + '/series?tf=' + encodeURIComponent(state.tf)), {
       headers: { Accept: 'application/json' }
     })
       .then(function (res) {
@@ -205,6 +281,7 @@
         return res.json();
       })
       .then(function (data) {
+        renderScopeCaption(data);
         buildChart();
         buildCandleSeries();
         buildBandSeries();
@@ -217,6 +294,7 @@
         if (candles.length === 0 || !lastClose) {
           if (emptyPanel) emptyPanel.hidden = false;
           el.hidden = false;
+          renderEmptyState(data && data.scope ? data.scope : null);
           setStatus('No price points in this timeframe: try a longer one');
           renderReadout(null);
           return;
@@ -282,7 +360,7 @@
 
   function loadDepth() {
     setStatus('Loading depth');
-    fetch('/api/item/' + itemId + '/depth', { headers: { Accept: 'application/json' } })
+    fetch(scopedUrl('/api/item/' + itemId + '/depth'), { headers: { Accept: 'application/json' } })
       .then(function (res) {
         if (!res.ok) throw new Error('depth request answered ' + res.status);
         return res.json();

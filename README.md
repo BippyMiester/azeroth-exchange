@@ -2,7 +2,7 @@
 
 A locally hosted, open-source World of Warcraft® auction house charting web app.
 
-AI-friendly development: point your coding agent at AGENTS.md.
+AI-friendly development: point your coding agent at AGENTS.md. Releases are automatic on every push: the versioning rules live in AGENTS.md under "Versioning and releases".
 
 ## What it is
 
@@ -11,7 +11,8 @@ You run it on your own machine and browse the auction house like a market analys
 - Candlestick charts of min, normal, and max prices for every auction house item.
 - Classic category tree navigation: Weapons, Armor, Container, Consumable, Trade Goods, Projectile, Quiver, Recipe, Reagent, Miscellaneous, Keys, Quest Items.
 - A page per item with its full price history.
-- A settings page for the server and data pipeline.
+- One market view at a time: a header picker over the enabled markets, watchlist stars with a favorites page, and top movers plus trend columns over your change window.
+- A settings page for the download matrix (which markets poll), retention and purging, and the display timezone.
 
 A Node server with SQLite storage keeps everything in one place: no external database, no cloud account. The app always runs locally with auto-start on boot. First target is the official Blizzard game World of Warcraft Forever; other game editions are possible later.
 
@@ -21,7 +22,7 @@ A Node server with SQLite storage keeps everything in one place: no external dat
 2. Run the start script: `start.cmd` on Windows, `start.sh` on POSIX (it installs dependencies on first run and starts the server).
 3. Open <http://localhost:4780>.
 
-The first run opens the setup wizard with step by step instructions for the free Blizzard API client; the site unlocks right after you configure it. Later changes (pair replacement, polling, port) live in Settings, and the API credentials section is there too. The roadmap with the next tasks lives at [docs/ROADMAP.md](docs/ROADMAP.md): see it for where this is heading.
+The first run opens the setup wizard with step by step instructions for the free Blizzard API client; the site unlocks right after you configure it. The site opens on the US - Normal - Alliance market view by default (US Normal, both factions, is the default download plan; the header picker switches markets). Later changes (pair replacement, the download matrix, retention and purging, timezone, port) live in Settings, and the API credentials section is there too. The roadmap with the next tasks lives at [docs/ROADMAP.md](docs/ROADMAP.md): see it for where this is heading.
 
 ## Why candlesticks
 
@@ -31,7 +32,7 @@ The database, settings, caches, and logs all live in the local data directory (s
 
 ## Data sources
 
-- Blizzard Battle.net API: auction house data, polled per auction house on an hourly cadence (15 houses per ruleset, keyed by house id; the ruleset-based route family replaces connected realms for World of Warcraft Forever).
+- Blizzard Battle.net API: auction house data, polled per enabled market on an hourly cadence (a market is one region, ruleset, and faction; US Normal, Alliance and Horde, is the default plan; the ruleset-based route family replaces connected realms for World of Warcraft Forever).
 
 Credit and thanks: Blizzard Entertainment for the public Battle.net API.
 
@@ -50,7 +51,7 @@ This is an unofficial fan project. It is not affiliated with, sponsored by, or e
 
 ## Status
 
-Phase 1 (v1 core) is implemented and runs locally: Express server with server-rendered pages (home with category browse, item pages with candlesticks, settings, status), SQLite snapshot store, three additive migrations, hourly house polling with an in-process scheduler, and the JSON series endpoint for chart data. See the phase 1 status notes in [docs/plan.md](docs/plan.md) and operations details in [docs/running.md](docs/running.md).
+Phase 1 (v1 core) and the phase 2 daily-use batch are implemented and run locally: an Express server with server-rendered pages (home with category browse, top movers, and one-market views; favorites; item pages with candlesticks; settings; status), a SQLite snapshot store with five additive migrations, polling driven by the download matrix with an in-process scheduler (plan changes apply live), the JSON series and depth endpoints, watchlist stars stored in the browser with a favorites page, trend columns, and the settings retention, purge, and timezone controls. See the phase 1 status notes in [docs/plan.md](docs/plan.md) and operations details in [docs/running.md](docs/running.md).
 
 ## Roadmap
 

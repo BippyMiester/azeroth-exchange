@@ -1,7 +1,11 @@
 /* Category tree: subclasses under their class rows.
-   Expand model: SINGLE-EXPANDED-AT-A-TIME (one class open at a time; the chosen choice is
-   kept in localStorage so the state persists across pages and reloads). Keyboard accessible
-   disclosure buttons; no popups anywhere. */
+   OWNER LAW (2026-12-20): clicking a CLASS ROW toggles its subclass list open AND
+   closed (both directions); a collapsed/closed state persists across reloads via
+   localStorage (key conventions: azx-tree-expanded); keyboard users toggle with Enter
+   and Space on the caret button (aria-expanded reflects the state; the row anchor is
+   pointer-only); subclass links navigate to the market's category pages unchanged.
+   Single-expanded-at-a-time stays the model (opening one closes the others; the last
+   choice is kept). Touch targets keep 44px minimums. No popups anywhere. */
 (function () {
   'use strict';
   var tree = document.getElementById('cat-tree');
@@ -24,32 +28,37 @@
     branch.classList.toggle('is-open', open);
   }
 
-  function closeAll() {
-    branches.forEach(function (b) { setOpen(b, false); });
+  function isOpen(branch) {
+    var sub = branch.querySelector('.cat-sub');
+    return sub ? sub.hidden === false : false;
   }
 
   function openOnly(classId) {
     var target = branchOf(classId);
     branches.forEach(function (b) { setOpen(b, b === target && target !== null); });
-    if (target === null) {
-      try { localStorage.removeItem(STORAGE_KEY); } catch (e) { /* storage unavailable: ignore */ }
-      return;
-    }
-    try { localStorage.setItem(STORAGE_KEY, String(classId)); } catch (e) { /* storage unavailable: ignore */ }
+    try {
+      if (target === null) localStorage.removeItem(STORAGE_KEY);
+      else localStorage.setItem(STORAGE_KEY, String(classId));
+    } catch (e) { /* storage unavailable: the state stays session-only */ }
   }
 
-  branches.forEach(function (branch) {
-    var toggle = branch.querySelector('.cat-toggle');
-    if (!toggle) return;
-    toggle.addEventListener('click', function () {
-      var classId = branch.getAttribute('data-class-id');
-      var opening = branch.classList.contains('is-open') === false;
-      if (opening) openOnly(classId);
-      else openOnly(null);
-    });
+  // ONE delegated handler owns every row: clicks on the caret button or anywhere on the
+  // class row (the name anchor included) toggle that branch; clicks that begin on a
+  // subclass link (which lives below the head row) are never part of the head.
+  tree.addEventListener('click', function (ev) {
+    var head = ev.target && ev.target.closest ? ev.target.closest('.cat-branch-head') : null;
+    if (!head || !tree.contains(head)) return;
+    var branch = head.closest('.cat-branch');
+    if (!branch) return;
+    var classId = branch.getAttribute('data-class-id');
+    if (!classId) return;
+    var wasOpen = isOpen(branch);
+    openOnly(wasOpen ? null : classId);
+    if (ev.target.closest('.cat-link')) ev.preventDefault();
   });
 
-  // Restore: a saved expand wins, then any selected subclass page auto-opens its branch.
+  // Restore: the saved expand wins, then any selected subclass page auto-opens its
+  // branch; with neither, every branch renders collapsed (the hidden attribute holds).
   var saved = null;
   try { saved = localStorage.getItem(STORAGE_KEY); } catch (e) { saved = null; }
   var selectedBranch = branches.find(function (b) { return b.querySelector('.cat-sub-link.is-selected'); });

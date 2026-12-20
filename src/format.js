@@ -3,17 +3,57 @@
 // Display formatting helpers. All values passed to templates are preformatted here
 // (templates hold presentation only, no formatting logic).
 
-// A5 EST DISPLAY LAW (owner order, 2026-12-20): storage stays UTC; every user-facing
-// timestamp renders in ONE named display timezone. The phase 2 settings timezone selector
-// (planned, see docs/running.md) will re-point this single constant.
-const DISPLAY_TZ = 'America/New_York';
+// A5 EST DISPLAY LAW (owner order, 2026-12-20), extended by phase 2: storage stays UTC;
+// every user-facing timestamp renders in ONE named display timezone, driven by the
+// displayTimezone setting. The documented default (and the fallback when the setting is
+// unset) stays America/New_York. The active zone is process state set at server start
+// and after each settings save; nothing here reaches back into the settings store, so
+// the single formatter never becomes a second settings reader.
+const DEFAULT_DISPLAY_TZ = 'America/New_York';
+
+const TIMEZONE_OPTIONS = [
+  'America/New_York',
+  'America/Chicago',
+  'America/Denver',
+  'America/Los_Angeles',
+  'Europe/London',
+  'Europe/Paris',
+  'UTC'
+];
+
+const TIMEZONE_LABELS = {
+  'America/New_York': 'Eastern Time',
+  'America/Chicago': 'Central Time',
+  'America/Denver': 'Mountain Time',
+  'America/Los_Angeles': 'Pacific Time',
+  'Europe/London': 'London time (GMT/BST)',
+  'Europe/Paris': 'Central European Time',
+  'UTC': 'UTC'
+};
+
+let displayTz = DEFAULT_DISPLAY_TZ;
+
+function setDisplayTimezone(tz) {
+  if (typeof tz === 'string' && TIMEZONE_OPTIONS.includes(tz)) displayTz = tz;
+  return displayTz;
+}
+
+function displayTimezone() {
+  return displayTz;
+}
+
+function timezoneShortLabel(tz) {
+  return TIMEZONE_LABELS[tz] || tz;
+}
+
+const DISPLAY_TZ = DEFAULT_DISPLAY_TZ;
 const DISPLAY_TZ_LABEL = 'Times shown in Eastern Time (America/New_York)';
 
 function estText(unixSeconds) {
   if (!Number.isFinite(Number(unixSeconds))) return '-';
   const date = new Date(Number(unixSeconds) * 1000);
   const stamp = new Intl.DateTimeFormat('en-US', {
-    timeZone: DISPLAY_TZ,
+    timeZone: displayTz,
     year: 'numeric',
     month: 'short',
     day: '2-digit',
@@ -25,7 +65,7 @@ function estText(unixSeconds) {
 }
 
 function tzLabelText() {
-  return DISPLAY_TZ_LABEL;
+  return `Times shown in ${timezoneShortLabel(displayTz)} (${displayTz})`;
 }
 
 // Copper conversion: 100 copper = 1 silver, 100 silver = 10000 copper = 1 gold.
@@ -81,8 +121,9 @@ function uptimeText(startedAtMs, nowMs) {
 }
 
 // Percent change as display text and a direction key for the trend indicator.
-// The home table change column: percent change of the normal series between the latest
-// two snapshots of the item (see docs/running.md for the exact reading).
+// The home table change column: percent change of the normal series across the change
+// window (12 or 24 hours, the changeWindowHours setting; see docs/running.md for the
+// exact reading and the scope semantics).
 function changeText(changePct) {
   if (changePct === null || changePct === undefined || !Number.isFinite(Number(changePct))) {
     return { text: '-', direction: 'flat' };
@@ -101,4 +142,21 @@ function slugify(text) {
     .replace(/^-+|-+$/g, '') || 'item';
 }
 
-module.exports = { copperToText, copperToParts, quantityToText, utcText, uptimeText, changeText, slugify, estText, tzLabelText, DISPLAY_TZ, DISPLAY_TZ_LABEL };
+module.exports = {
+  copperToText,
+  copperToParts,
+  quantityToText,
+  utcText,
+  uptimeText,
+  changeText,
+  slugify,
+  estText,
+  tzLabelText,
+  setDisplayTimezone,
+  displayTimezone,
+  timezoneShortLabel,
+  TIMEZONE_OPTIONS,
+  TIMEZONE_LABELS,
+  DISPLAY_TZ,
+  DISPLAY_TZ_LABEL
+};

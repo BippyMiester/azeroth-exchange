@@ -22,7 +22,7 @@
                 <span class="cat-caret" aria-hidden="true"></span>
                 <span class="sr-only-text">Toggle <%= c.name %> subcategories</span>
               </button>
-              <a class="cat-link<%= c.selected ? ' is-selected' : '' %>" href="/?cat=<%= c.id %>">
+              <a class="cat-link<%= c.selected ? ' is-selected' : '' %>" href="/?cat=<%= c.id %>" tabindex="-1">
                 <span><%= c.name %></span>
                 <span class="cat-count"><%= c.count %></span>
               </a>
@@ -60,27 +60,64 @@
       </nav>
     </div>
 
+    <% if (moversCards) { %>
+      <div class="movers-grid">
+        <% moversCards.forEach(function (card) { %>
+          <section class="panel movers-card" aria-label="<%= card.title %>: <%= card.windowLabel %>">
+            <div class="movers-card-head">
+              <h3 class="movers-title"><span class="movers-glyph <%= card.title === 'Biggest gainers' ? 'is-up' : 'is-down' %>" aria-hidden="true"></span><%= card.title %></h3>
+              <span class="movers-window badge"><%= card.windowLabel %></span>
+            </div>
+            <% if (card.empty) { %>
+              <p class="movers-empty">Not enough history in this view yet: the ranks appear once items have prices on both ends of the window.</p>
+            <% } else { %>
+              <ul class="movers-list">
+                <% card.rows.forEach(function (m) { %>
+                  <li class="movers-row">
+                    <a class="movers-link <%= m.isUnnamed ? 'is-unnamed' : '' %>" href="<%= m.href %>" data-item-id="<%= m.id %>"><%= m.name %></a>
+                    <span class="trend <%= 'trend-' + m.changeDirection %>"><span class="trend-mark" aria-hidden="true"></span><%= m.changeText %></span>
+                  </li>
+                <% }) %>
+              </ul>
+            <% } %>
+          </section>
+        <% }) %>
+      </div>
+    <% } %>
+
     <% if (items && items.length > 0) { %>
       <div class="table-tools">
         <label class="search-label" for="table-search">Search</label>
         <input id="table-search" class="search-input" type="search" placeholder="Filter items by name" autocomplete="off" inputmode="search">
         <% if (itemsTruncated) { %><span class="table-note">Showing the <%= browseLimitLabel %>. Narrow the list with a category or the filter.</span><% } %>
+        <span class="table-note">The star column adds items to this browser's <a href="/favorites">Favorites</a> list.</span>
       </div>
       <div class="table-scroll">
         <table class="items-table" id="items-table">
           <thead>
             <tr>
+              <th scope="col" class="cell-star-head"><span class="sr-only-text">Star</span></th>
               <th scope="col">Item</th>
               <th scope="col" class="num">Min</th>
               <th scope="col" class="num">Normal</th>
               <th scope="col" class="num">Max</th>
-              <th scope="col" class="num">Change</th>
+              <th scope="col" class="num">
+                <a class="col-sort<%= windowSort.descActive || windowSort.ascActive ? ' is-active' : '' %>" href="<%= windowSort.href %>" title="Sort by <%= windowSort.descActive ? 'window change, low first' : 'window change, high first' %>">
+                  <%= windowSort.label %> <span class="col-sort-glyph" aria-hidden="true"><%= windowSort.descActive ? '↓' : (windowSort.ascActive ? '↑' : '↕') %></span>
+                </a>
+              </th>
+              <th scope="col" class="num"><span title="7-day context change">7d</span></th>
               <th scope="col" class="num">Qty</th>
             </tr>
           </thead>
           <tbody>
             <% items.forEach(function (it) { %>
               <tr data-name="<%= it.name %>">
+                <td class="cell-star">
+                  <button type="button" class="star-toggle" data-star-id="<%= it.id %>" aria-pressed="false" aria-label="Star <%= it.name %>">
+                    <span class="star-glyph" aria-hidden="true">★</span>
+                  </button>
+                </td>
                 <td class="cell-name">
                   <a class="item-link <%= it.qualityClass %><%= it.isUnnamed ? ' is-unnamed' : '' %>" href="/item/<%= it.id %>/<%= it.slug %>" data-item-id="<%= it.id %>"><%= it.name %></a>
                 </td>
@@ -92,6 +129,11 @@
                     <span class="trend-mark" aria-hidden="true"></span><%= it.change.text %>
                   </span>
                 </td>
+                <td class="num">
+                  <span class="trend <%= 'trend-' + it.change7.direction %> trend-context">
+                    <span class="trend-mark" aria-hidden="true"></span><%= it.change7.text %>
+                  </span>
+                </td>
                 <td class="num"><%= it.quantityText %></td>
               </tr>
             <% }) %>
@@ -99,6 +141,7 @@
         </table>
       </div>
       <script src="/js/table-filter.js" defer></script>
+      <script src="/js/watchlist.js" defer></script>
     <% } else { %>
       <% if (!hasSnapshots) { %>
         <div class="empty-panel">
