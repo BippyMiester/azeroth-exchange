@@ -1,0 +1,127 @@
+<%- include('partials/header', { active: 'markets' }) %>
+<h1 class="page-title">Azeroth Exchange</h1>
+<p class="page-sub">Auction house market view for region <span class="badge"><%= region %></span>
+<% if (latestPullText) { %>, latest snapshot <span class="badge"><%= latestPullText %></span><% } %></p>
+<% if (latestPullText) { %><p class="tz-note"><%= tzNote %></p><% } %>
+
+<div class="page-grid">
+  <aside class="sidebar" aria-label="Categories">
+    <h2 class="sidebar-title">Categories</h2>
+    <nav class="cat-list" id="cat-tree">
+      <a class="cat-link<%= selectedClassId === null ? ' is-selected' : '' %>" href="/">
+        <span>All items</span>
+      </a>
+      <% if (!hasClasses) { %>
+        <p class="cat-empty">Category tree appears here after the first class sync. Sync needs API credentials on the settings page.</p>
+      <% } %>
+      <% categories.forEach(function (c) { %>
+        <% if (c.subclasses && c.subclasses.length > 0) { %>
+          <div class="cat-branch" data-class-id="<%= c.id %>">
+            <div class="cat-branch-head">
+              <button type="button" class="cat-toggle" aria-expanded="false" aria-controls="sub-<%= c.id %>" data-class-id="<%= c.id %>">
+                <span class="cat-caret" aria-hidden="true"></span>
+                <span class="sr-only-text">Toggle <%= c.name %> subcategories</span>
+              </button>
+              <a class="cat-link<%= c.selected ? ' is-selected' : '' %>" href="/?cat=<%= c.id %>">
+                <span><%= c.name %></span>
+                <span class="cat-count"><%= c.count %></span>
+              </a>
+            </div>
+            <ul class="cat-sub" id="sub-<%= c.id %>" hidden>
+              <% c.subclasses.forEach(function (s) { %>
+                <li>
+                  <a class="cat-sub-link<%= s.selected ? ' is-selected' : '' %>" href="/category/<%= c.id %>/<%= s.id %>">
+                    <span><%= s.name %></span>
+                    <span class="cat-count"><%= s.count %></span>
+                  </a>
+                </li>
+              <% }) %>
+            </ul>
+          </div>
+        <% } else { %>
+          <a class="cat-link<%= c.selected ? ' is-selected' : '' %>" href="/?cat=<%= c.id %>">
+            <span><%= c.name %></span>
+            <span class="cat-count"><%= c.count %></span>
+          </a>
+        <% } %>
+      <% }) %>
+    </nav>
+    <script src="/js/category-tree.js" defer></script>
+  </aside>
+
+  <section class="board">
+    <div class="board-head">
+      <h2 class="board-title"><%= categoryName %></h2>
+      <nav class="sort-row" aria-label="Sort">
+        <span class="sort-label">Sort:</span>
+        <% sortLinks.forEach(function (s) { %>
+          <a class="chip<%= s.active ? ' is-active' : '' %>" href="<%= s.href %>" title="Sort by <%= s.labelLong %>"><%= s.label %></a>
+        <% }) %>
+      </nav>
+    </div>
+
+    <% if (items && items.length > 0) { %>
+      <div class="table-tools">
+        <label class="search-label" for="table-search">Search</label>
+        <input id="table-search" class="search-input" type="search" placeholder="Filter items by name" autocomplete="off" inputmode="search">
+        <% if (itemsTruncated) { %><span class="table-note">Showing the <%= browseLimitLabel %>. Narrow the list with a category or the filter.</span><% } %>
+      </div>
+      <div class="table-scroll">
+        <table class="items-table" id="items-table">
+          <thead>
+            <tr>
+              <th scope="col">Item</th>
+              <th scope="col" class="num">Min</th>
+              <th scope="col" class="num">Normal</th>
+              <th scope="col" class="num">Max</th>
+              <th scope="col" class="num">Change</th>
+              <th scope="col" class="num">Qty</th>
+            </tr>
+          </thead>
+          <tbody>
+            <% items.forEach(function (it) { %>
+              <tr data-name="<%= it.name %>">
+                <td class="cell-name">
+                  <a class="item-link <%= it.qualityClass %><%= it.isUnnamed ? ' is-unnamed' : '' %>" href="/item/<%= it.id %>/<%= it.slug %>" data-item-id="<%= it.id %>"><%= it.name %></a>
+                </td>
+                <td class="num"><%= it.minText %></td>
+                <td class="num"><%= it.normalText %></td>
+                <td class="num"><%= it.maxText %></td>
+                <td class="num">
+                  <span class="trend <%= 'trend-' + it.change.direction %>">
+                    <span class="trend-mark" aria-hidden="true"></span><%= it.change.text %>
+                  </span>
+                </td>
+                <td class="num"><%= it.quantityText %></td>
+              </tr>
+            <% }) %>
+          </tbody>
+        </table>
+      </div>
+      <script src="/js/table-filter.js" defer></script>
+    <% } else { %>
+      <% if (!hasSnapshots) { %>
+        <div class="empty-panel">
+          <h3>No auction data yet</h3>
+          <p>The market view fills in after the first house pull lands snapshots. Three steps to get there:</p>
+          <ol class="steps">
+            <li>Register a free Battle.net developer client and store its id and secret (see the <a href="/settings">settings page</a> credentials panel).</li>
+            <li>Start the server with the credentials environment values set.</li>
+            <li>Wait for the first cycle: discovery, class sync, and one snapshot per house per item.</li>
+          </ol>
+        </div>
+      <% } else if (requestedClassButUnknown) { %>
+        <div class="empty-panel">
+          <h3>Unknown category</h3>
+          <p>The selected category id is not part of the synced category tree. Pick a category from the sidebar or view <a href="/">All items</a>.</p>
+        </div>
+      <% } else { %>
+        <div class="empty-panel">
+          <h3>No snapshots for this category yet</h3>
+          <p>House pulls have landed, but nothing in this category has a snapshot row yet. Item metadata is still catching up: check again shortly.</p>
+        </div>
+      <% } %>
+    <% } %>
+  </section>
+</div>
+<%- include('partials/footer') %>

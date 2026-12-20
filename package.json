@@ -1,0 +1,25 @@
+{
+  "name": "azeroth-exchange",
+  "version": "0.1.0",
+  "description": "A locally hosted World of Warcraft auction house candlestick charting web app fed by the Blizzard Battle.net API.",
+  "main": "src/server.js",
+  "scripts": {
+    "start": "node src/server.js"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "keywords": [
+    "world-of-warcraft",
+    "auction-house",
+    "candlestick",
+    "charts",
+    "blizzard-api"
+  ],
+  "license": "AGPL-3.0-or-later",
+  "dependencies": {
+    "better-sqlite3": "^12.6.0",
+    "ejs": "^3.1.10",
+    "express": "^5.1.0"
+  }
+}

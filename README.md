@@ -17,34 +17,50 @@ A Node server with SQLite storage keeps everything in one place: no external dat
 
 Existing price tracker sites plot each item as a single line chart. A line hides the texture of the day: the spread between the lowest observed min price and the highest observed max price, and where the normal price sat around them. This app records min, normal, and max price snapshots per item, then renders them as open, high, low, close style candlesticks. One glance shows stability, wild swings, and trend reversals in a market.
 
+## Quickstart
+
+1. Get the repository (clone it, or download the ZIP and uncompress it).
+2. Run the start script: `start.cmd` on Windows, `start.sh` on POSIX (it installs dependencies on first run and starts the server).
+3. Open <http://localhost:4780>.
+
+The first run opens the setup wizard with step by step instructions for the free Blizzard API client; the site unlocks right after you configure it. Later changes (pair replacement, polling, port) live in Settings, and the API credentials section is there too. The roadmap with the next tasks lives at [docs/ROADMAP.md](docs/ROADMAP.md): see it for where this is heading.
+
+## Why candlesticks
+
+Existing price tracker sites plot each item as a single line chart. A line hides the texture of the day: the spread between the lowest observed min price and the highest observed max price, and where the normal price sat around them. This app records min, normal, and max price snapshots per item, then renders them as open, high, low, close style candlesticks. One glance shows stability, wild swings, and trend reversals in a market.
+
+The database, settings, caches, and logs all live in the local data directory (see [docs/running.md](docs/running.md)). The charting library is vendored into the repository, so the start script is the only command you need.
+
 ## Data sources
 
-- Blizzard Battle.net API: auction house data, polled per auction house on an hourly cadence.
-- TradeSkillMaster public data: hourly item price CSVs served for free at public-data.tradeskillmaster.com.
-- The two sources are merged, with Blizzard data preferred and TradeSkillMaster data as the fallback when a poll is unavailable.
+- Blizzard Battle.net API: auction house data, polled per auction house on an hourly cadence (15 houses per ruleset, keyed by house id; the ruleset-based route family replaces connected realms for World of Warcraft Forever).
 
-Credit and thanks: Blizzard Entertainment for the public Battle.net API, and the TradeSkillMaster team for their public data service.
+Credit and thanks: Blizzard Entertainment for the public Battle.net API.
+
+## Credentials
+
+The app manages its credentials itself and keeps them in the local data directory:
+
+- First run gates the whole app behind the setup wizard, which carries the portal instructions and a test connection button; saving writes the pair into the gitignored data directory (and nowhere else).
+- Precedence at runtime: the AZEROTH_CLIENT_ID and AZEROTH_CLIENT_SECRET environment values first, then the AZEROTH_CLIENT_ID_FILE and AZEROTH_CLIENT_SECRET_FILE path values, then the stored file. Environment values exist for automation; the setup wizard path is the normal one.
+- The settings page shows whether the pair is Configured, the client id, and where the pair comes from; the secret is never displayed again, only replaceable.
+- Create the client for free at the Battle.net community developer portal (develop.battle.net, API Access). Nothing is uploaded anywhere by this app.
 
 ## Disclaimer
 
-This is an unofficial fan project. It is not affiliated with, sponsored by, or endorsed by Blizzard Entertainment, and it is not affiliated with TradeSkillMaster. Price data is sourced from the public Blizzard Battle.net API and from public TradeSkillMaster data. The project is provided under the GNU AGPL-3.0; see the License section below.
+This is an unofficial fan project. It is not affiliated with, sponsored by, or endorsed by Blizzard Entertainment. Price data is sourced from the public Blizzard Battle.net API. The project is provided under the GNU AGPL-3.0; see the License section below.
 
 ## Status
 
-Planning phase. The architecture plan lives in [docs/plan.md](docs/plan.md). Code is landing soon.
+Phase 1 (v1 core) is implemented and runs locally: Express server with server-rendered pages (home with category browse, item pages with candlesticks, settings, status), SQLite snapshot store, one additive migration, hourly house polling with an in-process scheduler, and the JSON series endpoint for chart data. See the phase 1 status notes in [docs/plan.md](docs/plan.md) and operations details in [docs/running.md](docs/running.md).
 
 ## Roadmap
 
-- Data pipeline: TradeSkillMaster CSV poller, Blizzard auction house poller with token refresh.
-- SQLite snapshot store keyed by auction house id and timestamp.
-- Category tree UI.
-- Candlestick item pages.
-- Settings page.
-- Background service for auto-start.
+See [docs/ROADMAP.md](docs/ROADMAP.md) for where this is heading.
 
 ## Tech stack
 
-Node.js, SQLite, GNU AGPL-3.0.
+Node.js, Express, EJS, SQLite, the vendored TradingView Lightweight Charts (Apache-2.0, see [docs/vendored-libs.md](docs/vendored-libs.md)), GNU AGPL-3.0.
 
 ## Contributing
 

@@ -1,0 +1,134 @@
+<%- include('partials/header', { active: 'status' }) %>
+<meta http-equiv="refresh" content="15">
+<div class="status-head">
+  <h1 class="page-title">Status</h1>
+  <p class="page-sub">Read-only observability view. Every queue, source, and insight on one page, auto-refreshing about every 15 seconds. <%= tzNote %>.</p>
+  <p class="status-tools"><a class="btn" href="/status">Refresh now</a><span class="badge">auto-refresh on</span></p>
+</div>
+
+<div class="tiles-row">
+  <div class="tile"><span class="tile-num"><%= tiles.snapshotsText %></span><span class="tile-label">Snapshots stored</span></div>
+  <div class="tile"><span class="tile-num"><%= tiles.dbSizeText %></span><span class="tile-label">Database size</span></div>
+  <div class="tile"><span class="tile-num"><%= tiles.coveragePctText %></span><span class="tile-label">Names known</span><span class="tile-sub" id="tile-coverage-detail"><%= tiles.coverageDetailText || 'coverage detail' %></span></div>
+  <div class="tile"><span class="tile-num tile-text"><%= tiles.oldestText %></span><span class="tile-label">Oldest snapshot</span></div>
+  <div class="tile"><span class="tile-num tile-text"><%= tiles.newestText %></span><span class="tile-label">Newest snapshot</span></div>
+  <div class="tile"><span class="tile-num"><%= tiles.purgePreviewText %></span><span class="tile-label">Rows older than 7d (purge preview, nothing purges)</span></div>
+</div>
+
+<div class="status-grid">
+  <section class="panel" aria-label="Sweep progress">
+    <h2 class="panel-title">Sweep progress</h2>
+    <dl class="value-list">
+      <div class="value-row"><dt>Sources pulled</dt><dd class="num"><%= sweep.pulledText %> of <%= sweep.scheduledText %> scheduled (about <%= sweep.windowHoursText %> h window)</dd></div>
+      <div class="value-row"><dt>Next scheduled source</dt><dd class="num"><%= sweep.nextSourceText %></dd></div>
+      <div class="value-row"><dt>Endpoint route form</dt><dd class="num"><%= routeForm %></dd></div>
+    </dl>
+    <p class="panel-note">Sources follow the three-coordinate law: region, ruleset, faction (the faction is the market). House ids stay internal.</p>
+  </section>
+
+  <section class="panel" aria-label="Blizzard API state">
+    <h2 class="panel-title">Blizzard API state</h2>
+    <dl class="value-list">
+      <div class="value-row"><dt>Token</dt><dd class="num"><%= token.stateText %><% if (token.detailText) { %> (<%= token.detailText %>)<% } %></dd></div>
+      <div class="value-row"><dt>Poller</dt><dd class="num"><%= poller.stateText %></dd></div>
+      <div class="value-row"><dt>Server uptime</dt><dd class="num"><%= uptimeText %></dd></div>
+    </dl>
+  </section>
+</div>
+
+<section class="panel" aria-label="Queues">
+  <h2 class="panel-title">Queues</h2>
+  <% queueCards.forEach(function (q) { %>
+    <div class="queue-card" data-queue="<%= q.key %>">
+      <div class="queue-head">
+        <span class="badge state-<%= q.state %>"><%= q.state %></span>
+        <h3 class="queue-title"><%= q.title %></h3>
+      </div>
+      <dl class="value-list">
+        <div class="value-row"><dt>Queue depth</dt><dd class="num"><%= q.depthText %></dd></div>
+        <div class="value-row"><dt>In flight</dt><dd class="num"><%= q.inFlightText %></dd></div>
+        <div class="value-row"><dt>Completed since start</dt><dd class="num"><%= q.completedText %></dd></div>
+        <div class="value-row"><dt>Errors</dt><dd class="num"><%= q.errorsText %></dd></div>
+        <% if (q.rateLimitedText !== null) { %><div class="value-row"><dt>429s seen</dt><dd class="num"><%= q.rateLimitedText %></dd></div><% } %>
+        <div class="value-row"><dt>Last action (Eastern)</dt><dd class="num"><%= q.lastActionText %></dd></div>
+      </dl>
+      <p class="queue-line"><%= q.line %></p>
+    </div>
+  <% }) %>
+</section>
+
+<section class="panel" aria-label="Sources">
+  <h2 class="panel-title">Sources (region | ruleset | faction)</h2>
+  <div class="filter-row" role="group" aria-label="Source filters">
+    <label class="filter-item" for="filter-region">Region
+      <select id="filter-region" class="field-select">
+        <option value="">all</option>
+        <option value="us">US</option>
+      </select>
+    </label>
+    <label class="filter-item" for="filter-ruleset">Ruleset
+      <select id="filter-ruleset" class="field-select">
+        <option value="">all</option>
+        <option value="pvp">PvP</option>
+        <option value="normal">Normal</option>
+        <option value="hardcore">Hardcore</option>
+        <option value="roleplay">Roleplay</option>
+        <option value="roleplay pvp">Roleplay PvP</option>
+        <option value="unmapped">Unmapped</option>
+      </select>
+    </label>
+    <label class="filter-item" for="filter-faction">Faction
+      <select id="filter-faction" class="field-select">
+        <option value="">all</option>
+        <option value="alliance">Alliance</option>
+        <option value="horde">Horde</option>
+        <option value="blackwater">Blackwater</option>
+        <option value="unmapped">Unmapped</option>
+      </select>
+    </label>
+  </div>
+  <div class="table-scroll">
+    <table class="items-table" id="sources-table">
+      <thead>
+        <tr>
+          <th scope="col">Source</th>
+          <th scope="col">Last pull (Eastern)</th>
+          <th scope="col">Last result</th>
+          <th scope="col" class="num">Entries</th>
+          <th scope="col">Snapshot age</th>
+          <th scope="col">Next scheduled</th>
+        </tr>
+      </thead>
+      <tbody>
+        <% sourceTable.forEach(function (r) { %>
+          <tr data-region="<%= r.dataRegion %>" data-ruleset="<%= r.dataRuleset %>" data-faction="<%= r.dataFaction %>">
+            <td><%= r.label %></td>
+            <td><%= r.lastPullText %> <span class="table-note">(<%= r.lastPullRelative %>)</span></td>
+            <td><%= r.lastResult %></td>
+            <td class="num"><%= r.entriesText %></td>
+            <td><%= r.snapshotAge %></td>
+            <td><%= r.nextScheduledText %></td>
+          </tr>
+        <% }) %>
+      </tbody>
+    </table>
+  </div>
+  <script src="/js/status-filters.js" defer></script>
+</section>
+
+<section class="panel" aria-label="Recent events">
+  <h2 class="panel-title">Recent events (Eastern)</h2>
+  <% if (hasEvents) { %>
+    <ul class="event-list">
+      <% events.forEach(function (e) { %>
+        <li><span class="badge kind-<%= e.kind.replace(/[^a-z0-9-]/g, '') %>"><%= e.kind %></span> <%= e.atText %>: <%= e.text %></li>
+      <% }) %>
+    </ul>
+  <% } else { %>
+    <div class="empty-panel">
+      <h3>No events since server start</h3>
+      <p>The event list fills as pulls, discovery, class syncs, and queue state changes happen. It shows this server run's events only.</p>
+    </div>
+  <% } %>
+</section>
+<%- include('partials/footer') %>

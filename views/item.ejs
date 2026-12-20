@@ -1,0 +1,113 @@
+<%- include('partials/header', { active: 'markets' }) %>
+<div class="item-head">
+  <p class="crumbs">
+    <a href="/">Markets</a>
+    <% if (context.className && context.classId !== null) { %>
+      <span aria-hidden="true">/</span> <a href="/?cat=<%= context.classId %>"><%= context.className %></a>
+    <% } %>
+    <% if (context.subName && context.classId !== null && context.subId !== null) { %>
+      <span aria-hidden="true">/</span> <a href="/category/<%= context.classId %>/<%= context.subId %>"><%= context.subName %></a>
+    <% } else if (context.subName) { %>
+      <span aria-hidden="true">/</span> <span class="crumb-dim"><%= context.subName %></span>
+    <% } %>
+  </p>
+  <h1 class="page-title <%= item.qualityClass %>"<%= headingAttr %>>
+    <%= item.displayName %>
+    <% if (!item.isRealNamed) { %><span class="badge">name fills in as metadata lands</span><% } %>
+  </h1>
+  <p class="item-meta">
+    <% if (item.requiredLevel !== null) { %><span>Requires level <%= item.requiredLevel %></span><% } else { %><span>No level requirement on record</span><% } %>
+    <span aria-hidden="true">|</span> <span>Item id <%= item.id %></span>
+  </p>
+</div>
+
+<% if (!hasSnapshots) { %>
+  <div class="empty-panel">
+    <h3>No snapshots yet for this item</h3>
+    <p>Once a house pull includes this item (and metadata has synced), its price candles appear here. The chart stays empty and silent until then.</p>
+    <p><a class="btn" href="/">Back to markets</a></p>
+  </div>
+<% } else { %>
+  <div class="hero-card" aria-label="Latest prices">
+    <h2 class="panel-title">Latest prices</h2>
+    <p class="tz-note"><%= tzNote %></p>
+    <% if (latest) { %>
+      <div class="hero-row hero-glow">
+        <div class="hero-block">
+          <span class="hero-label">Min buyout</span>
+          <span class="hero-price hero-min">
+            <% if (latest.minParts) { %>
+              <% if (latest.minParts.gold) { %><span class="p-g"><%= latest.minParts.gold %>g</span> <% } %>
+              <span class="p-s"><%= latest.minParts.silver %>s</span> <span class="p-c"><%= latest.minParts.copper %>c</span>
+            <% } else { %>-<% } %>
+          </span>
+        </div>
+        <div class="hero-block">
+          <span class="hero-label">Normal (median)</span>
+          <span class="hero-price hero-normal">
+            <% if (latest.normalParts) { %>
+              <% if (latest.normalParts.gold) { %><span class="p-g"><%= latest.normalParts.gold %>g</span> <% } %>
+              <span class="p-s"><%= latest.normalParts.silver %>s</span> <span class="p-c"><%= latest.normalParts.copper %>c</span>
+            <% } else { %>-<% } %>
+          </span>
+        </div>
+        <div class="hero-block">
+          <span class="hero-label">Max (incl. junk)</span>
+          <span class="hero-price hero-max">
+            <% if (latest.maxParts) { %>
+              <% if (latest.maxParts.gold) { %><span class="p-g"><%= latest.maxParts.gold %>g</span> <% } %>
+              <span class="p-s"><%= latest.maxParts.silver %>s</span> <span class="p-c"><%= latest.maxParts.copper %>c</span>
+            <% } else { %>-<% } %>
+          </span>
+        </div>
+      </div>
+      <dl class="value-list">
+        <div class="value-row"><dt>Quantity listed</dt><dd class="num"><%= latest.quantityText %></dd></div>
+        <div class="value-row"><dt>Listings</dt><dd class="num"><%= latest.auctionCountText %></dd></div>
+        <div class="value-row"><dt>As of</dt><dd class="num"><%= latest.asOfText %> (<%= latest.ageText %>)</dd></div>
+        <div class="value-row"><dt>Source</dt><dd class="num"><%= latest.sourceText %></dd></div>
+      </dl>
+    <% } else { %>
+      <p class="page-sub">No snapshots for this item yet.</p>
+    <% } %>
+    <p class="panel-note">Values come from the most recent snapshot across the region's sources (mapped by the three-coordinate law: faction is the market). Per-source chart views land in a later phase.</p>
+  </div>
+
+  <div class="items-grid">
+    <section class="panel panel-wide" aria-label="Price terminal">
+      <h2 class="panel-title">Price terminal</h2>
+      <div class="term-toolbar">
+        <div class="control-group" role="group" aria-label="Interval">
+          <button type="button" class="chip tf is-active" data-interval="24h" aria-pressed="true">24H</button>
+          <button type="button" class="chip tf" data-interval="7d" aria-pressed="false">7D</button>
+          <button type="button" class="chip tf" data-interval="30d" aria-pressed="false">30D</button>
+          <button type="button" class="chip tf" data-interval="all" aria-pressed="false">ALL</button>
+        </div>
+        <div class="toolbar-right">
+          <div class="control-group" role="group" aria-label="Series overlays">
+            <button type="button" class="chip chip-min" data-series="min" aria-pressed="false">Min</button>
+            <button type="button" class="chip chip-normal" data-series="normal" aria-pressed="false">Normal</button>
+            <button type="button" class="chip chip-max<%= chartShowMaxDefault ? ' is-active' : '' %>" data-series="max" aria-pressed="<%= chartShowMaxDefault ? 'true' : 'false' %>">Max</button>
+            <button type="button" class="chip chip-depth" data-depth aria-pressed="false">Depth</button>
+          </div>
+        </div>
+      </div>
+      <div id="term-readout" class="term-readout" role="status" aria-live="polite">Loading</div>
+      <div id="chart" class="chart-box" data-item-id="<%= item.id %>" data-show-max="<%= chartShowMaxDefault ? 'true' : 'false' %>"></div>
+      <div id="chart-status" class="chart-status" role="status" aria-live="polite">Loading chart data</div>
+      <div id="chart-empty" class="empty-panel chart-empty-panel" hidden>
+        <h3>No price points in this timeframe</h3>
+        <p>This item has snapshots, but none fall inside the selected timeframe. Try a longer one.</p>
+      </div>
+      <div id="depth-note" class="panel-note" hidden>Listing depth (snapshotted): buckets exist only for snapshots captured after depth capture landed; the raw dump is never re-fetched for a view.</div>
+      <p class="panel-note">Newest snapshot: <span id="chart-asof"><%= latest ? latest.asOfText : '' %></span></p>
+    </section>
+  </div>
+  <script src="/vendor/lightweight-charts-v5.4.0.standalone.production.js" defer></script>
+  <script src="/js/item-chart.js" defer></script>
+<% } %>
+
+<p class="back-row"><a class="btn" href="/">
+  <% if (context.classId !== null && context.className) { %>Back to <%= context.className %><% } else { %>Back to markets<% } %>
+</a></p>
+<%- include('partials/footer') %>

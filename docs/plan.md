@@ -2,6 +2,24 @@
 
 Collaborative planning notes for the build. These notes reflect planning as of 2026-12-20; revisit them after the first live data probes.
 
+## Phase 1 status (2026-12-20)
+
+The v1 core (phase 1) is implemented and runs locally on the default port 4780. Owner decisions in force: the project draws ALL data from the Blizzard Battle.net API (the TradeSkillMaster-based merge design below was descheduled by that decision and stays out of code; only the honest credit line remains in the README), the stack is a lean no-build Node.js + Express + EJS server with better-sqlite3 and the vendored TradingView Lightweight Charts, and the default region is us.
+
+Implemented modules (file map):
+
+- Server entry (`src/server.js`): one Express process, server-rendered EJS pages plus the JSON series endpoint, styled 404 and error views, loud port-busy failure.
+- Database (`src/db.js`, `src/migrations.js`): better-sqlite3 primary with a node:sqlite fallback of identical schema; exactly one additive migration (001_init) creating the token cache, item classes, item subclasses, items, houses, auction snapshots, and pull log tables plus the chart and browse indexes; a backup copy lands in the data directory before any migration runs against an existing database.
+- Settings (`src/settings.js`): the settings.json file store (pollEnabled, pollIntervalMinutes, region, port, chartShowMaxDefault, and the per-region route-form memory); credentials resolved from the environment only, presence only.
+- Price computation (`src/price.js`): the single documented function: min = lowest buyout, normal = median of per-auction buyouts (10 percent trimmed mean below 10 listings, one named constant), max = highest buyout; bid-only entries (no buyout) are skipped entirely.
+- Blizzard client (`src/blizzard/client.js`): token fetch and auto-refresh with a one-retry rule on 401, one bounded Retry-After retry on 429, namespace and locale handling, the dual route-form probe with per-region memory, house index discovery, item metadata fetch with a background catch-up queue, and the static item class and subclass sync; every request passes through one fetch helper.
+- Poller (`src/poller.js`): in-process scheduler (no system cron), hourly per unique house id, staggered, strictly serialized, pause and resume from settings, one pull_log row per pull, unconfigured state idles harmlessly.
+- Data layer (`src/store.js`) and chart assembly (`src/candles.js`): the browse query (latest snapshot per item plus the change column), item reads, series assembly, and the documented candle mapping (bucket semantics live in one place: `src/candles.js`).
+- Pages (`views/`, `public/`): home with the category sidebar and items table, item pages with the candlestick chart, settings page with inline confirmation, status page; single stylesheet, dark theme, 44px minimum touch targets, no popups anywhere.
+- Docs: README quickstart and reconciled data sources, `docs/running.md` (operations), `docs/vendored-libs.md` (the vendored chart and its Apache-2.0 license).
+
+The module list below predates the owner decisions and is kept as planning history: modules 1 and 3 (the TradeSkillMaster CSV fetcher and the merge service) are descheduled, module 2 became the poller plus Blizzard client above, and the schema sketch below was superseded by migration 001.
+
 ## Goals
 
 - Local first: everything runs on one machine, SQLite is the only storage, no external database, auto-start on boot.

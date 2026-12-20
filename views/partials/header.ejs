@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark">
+<title><%= title %></title>
+<link rel="stylesheet" href="/css/site.css">
+</head>
+<body>
+<a class="skip-link" href="#main">Skip to content</a>
+<header class="site-header">
+  <div class="site-header-inner">
+    <a class="brand" href="/">
+      <span class="brand-mark" aria-hidden="true"></span>
+      <span class="brand-name">Azeroth Exchange</span>
+    </a>
+    <nav class="site-nav" aria-label="Main">
+      <a class="nav-link<%= active === 'markets' ? ' is-active' : '' %>" href="/">Markets</a>
+      <a class="nav-link<%= active === 'settings' ? ' is-active' : '' %>" href="/settings">Settings</a>
+      <a class="nav-link<%= active === 'status' ? ' is-active' : '' %>" href="/status">Status</a>
+    </nav>
+  </div>
+</header>
+<main id="main" class="page">

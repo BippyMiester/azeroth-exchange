@@ -18,6 +18,13 @@ coverage/
 *.sqlite3
 *.db
 
+# Runtime data (database file, settings.json, caches, backups, logs): all live in data/
+data/
+
+# Explicit safety line: the optional local env file the start scripts may load (the app
+# itself stores credentials in data/credentials.json, also covered by the data/ line above)
+data/local.env
+
 # OS and editor files
 .DS_Store
 .idea/
