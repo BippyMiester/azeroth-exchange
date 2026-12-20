@@ -49,7 +49,7 @@ Saving writes the local settings file and shows an inline confirmation banner (n
 
 Everything runtime lives in the data directory next to the server sources (one folder, git ignored):
 
-- exchange.sqlite: the SQLite database (two additive migrations so far; a backup copy is written into backups/ before any future migration runs).
+- exchange.sqlite: the SQLite database (three additive migrations so far: 001_init, 002_unknown_item_hardening, 003_listing_distributions; a backup copy is written into backups/ before any future migration runs).
 - settings.json: the settings page values and the per-region memory of the working route form for the house index endpoint (the route family flipped between an /index suffix form and a trailing slash form; the app probes both and remembers the winner).
 - credentials.json: the stored Blizzard API client pair (app managed, atomic writes, never displayed).
 - logs/app.log: timestamped server and poller lines.

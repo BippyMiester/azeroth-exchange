@@ -17,4 +17,4 @@ Phase 1 (v1 core) is implemented. Developer setup: clone, `npm install`, then `n
 
 ## License
 
-By contributing, you agree that your contributions are licensed under the GNU AGPL-3.0, the same license as the project.
+By contributing, you agree that your contributions are licensed under the GNU AGPL-3.0, the same license as the project: inbound contributions carry the project's terms unchanged. You keep the copyright to your contributions; nothing here transfers it. If your employer claims rights over code you write on the job, get their sign-off before contributing. Optionally, add a DCO sign-off line to your commits (git commit -s), asserting that you wrote the contribution and have the right to contribute it; the certification text is at https://developercertificate.org.

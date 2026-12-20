@@ -1,6 +1,6 @@
 # Azeroth Exchange
 
-A locally hosted, open-source World of Warcraft auction house charting web app.
+A locally hosted, open-source World of Warcraft® auction house charting web app.
 
 AI-friendly development: point your coding agent at AGENTS.md.
 
@@ -14,10 +14,6 @@ You run it on your own machine and browse the auction house like a market analys
 - A settings page for the server and data pipeline.
 
 A Node server with SQLite storage keeps everything in one place: no external database, no cloud account. The app always runs locally with auto-start on boot. First target is the official Blizzard game World of Warcraft Forever; other game editions are possible later.
-
-## Why candlesticks
-
-Existing price tracker sites plot each item as a single line chart. A line hides the texture of the day: the spread between the lowest observed min price and the highest observed max price, and where the normal price sat around them. This app records min, normal, and max price snapshots per item, then renders them as open, high, low, close style candlesticks. One glance shows stability, wild swings, and trend reversals in a market.
 
 ## Quickstart
 
@@ -50,11 +46,11 @@ The app manages its credentials itself and keeps them in the local data director
 
 ## Disclaimer
 
-This is an unofficial fan project. It is not affiliated with, sponsored by, or endorsed by Blizzard Entertainment. Price data is sourced from the public Blizzard Battle.net API. The project is provided under the GNU AGPL-3.0; see the License section below.
+This is an unofficial fan project. It is not affiliated with, sponsored by, or endorsed by Blizzard Entertainment. Price data is sourced from the public Blizzard Battle.net API. World of Warcraft and Warcraft are trademarks or registered trademarks of Blizzard Entertainment, Inc., in the U.S. and/or other countries. This project has no connection to any other project or addon that uses a similar name, including the Azeroth Exchange addon on CurseForge. The project does not distribute any official game assets or logos. The project is provided under the GNU AGPL-3.0; see the License section below.
 
 ## Status
 
-Phase 1 (v1 core) is implemented and runs locally: Express server with server-rendered pages (home with category browse, item pages with candlesticks, settings, status), SQLite snapshot store, one additive migration, hourly house polling with an in-process scheduler, and the JSON series endpoint for chart data. See the phase 1 status notes in [docs/plan.md](docs/plan.md) and operations details in [docs/running.md](docs/running.md).
+Phase 1 (v1 core) is implemented and runs locally: Express server with server-rendered pages (home with category browse, item pages with candlesticks, settings, status), SQLite snapshot store, three additive migrations, hourly house polling with an in-process scheduler, and the JSON series endpoint for chart data. See the phase 1 status notes in [docs/plan.md](docs/plan.md) and operations details in [docs/running.md](docs/running.md).
 
 ## Roadmap
 
@@ -70,4 +66,4 @@ Issues and pull requests are welcome. See [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## License
 
-This project is licensed under the GNU Affero General Public License v3.0. See [LICENSE](LICENSE) for the full text.
+This project is licensed under the GNU Affero General Public License v3.0. See [LICENSE](LICENSE) for the full text. If you run a modified version of this software as a service that users interact with over a network, section 13 of the license requires you to offer those users the complete corresponding source code. Third-party notices are collected in docs/vendored-libs.md.
